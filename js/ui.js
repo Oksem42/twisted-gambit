@@ -520,6 +520,8 @@ function renderBoard() {
       if (col === 0) inner += `<span class="coord rank">${r + 1}</span>`;
       if (row === 7) inner += `<span class="coord file">${E.FILES[f]}</span>`;
       if (real && real.type === 'K' && G.check === real.owner && ui.phase !== 'menu') cls.push('incheck');
+      const mark = ui.marks.find((x) => x.sq === i);
+      if (mark) inner += `<span class="mark" style="background:${ANNOT[mark.color].square}"></span>`;
       if (p) inner += pieceHTML(p, ui.fresh === i ? 'fresh' : '');
       const m = targets.get(i);
       if (m) inner += p || m.ep ? '<span class="ring"></span>' : '<span class="dot"></span>';
@@ -661,6 +663,7 @@ function render() {
   renderPanel();
   renderBoardModal();
   renderPromo();
+  renderArrows();
   updateClocks();
 }
 function refresh() { if (ui.lobbyOpen) renderLobby(); else render(); }
@@ -1424,6 +1427,7 @@ let handoffTimer = null;
 function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
+  ui.arrows = []; ui.marks = []; arrowDrag = null;
   drag = null;
   const fxl = $('fx'); if (fxl) fxl.innerHTML = '';
 }
@@ -1760,6 +1764,47 @@ function onSwapClick(i) {
   afterAction();
 }
 
+// ---------------------------------------------------------------- arrows and highlights (right-click, like chess.com)
+// Right-drag draws an arrow, right-click on a square highlights it; drawing the same one again removes it.
+// Hold Shift for green, Ctrl for red, Alt for blue. A left-click on the board clears them all. They're only on your screen.
+const ANNOT = {
+  orange: { arrow: '#ffaa00', square: 'rgba(235, 97, 80, .8)' },
+  green: { arrow: '#15b31d', square: 'rgba(21, 179, 29, .6)' },
+  red: { arrow: '#e33', square: 'rgba(225, 40, 40, .75)' },
+  blue: { arrow: '#2a8cff', square: 'rgba(42, 140, 255, .65)' },
+};
+const annotColor = (e) => (e.shiftKey ? 'green' : e.ctrlKey || e.metaKey ? 'red' : e.altKey ? 'blue' : 'orange');
+let arrowDrag = null;
+ui.arrows = []; ui.marks = [];
+/** Centre of a square in the arrow layer's 8×8 coordinates, matching the board's orientation. */
+function sqCenter(i) {
+  const flip = (ui.viewer === B) !== ui.flipped;
+  const f = E.fileOf(i), r = E.rankOf(i);
+  return [(flip ? 7 - f : f) + 0.5, (flip ? r : 7 - r) + 0.5];
+}
+function arrowSVG({ from, to, color }, preview) {
+  const [x1, y1] = sqCenter(from), [x2, y2] = sqCenter(to);
+  const df = Math.abs(E.fileOf(to) - E.fileOf(from)), dr = Math.abs(E.rankOf(to) - E.rankOf(from));
+  const knight = (df === 1 && dr === 2) || (df === 2 && dr === 1);
+  // A knight's arrow bends: along its long leg first, then the short one.
+  const pts = knight ? (dr === 2 ? [[x1, y1], [x1, y2], [x2, y2]] : [[x1, y1], [x2, y1], [x2, y2]]) : [[x1, y1], [x2, y2]];
+  const [ax, ay] = pts[pts.length - 2], len = Math.hypot(x2 - ax, y2 - ay), ux = (x2 - ax) / len, uy = (y2 - ay) / len;
+  const tipX = x2 - ux * 0.08, tipY = y2 - uy * 0.08, head = 0.42, half = 0.27;
+  const baseX = tipX - ux * head, baseY = tipY - uy * head;
+  const shaft = [...pts.slice(0, -1), [baseX, baseY]].map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(' ');
+  const c = ANNOT[color].arrow;
+  return `<g opacity="${preview ? 0.55 : 0.82}">
+    <polyline points="${shaft}" fill="none" stroke="${c}" stroke-width="0.19" stroke-linejoin="miter"/>
+    <polygon points="${tipX.toFixed(3)},${tipY.toFixed(3)} ${(baseX - uy * half).toFixed(3)},${(baseY + ux * half).toFixed(3)} ${(baseX + uy * half).toFixed(3)},${(baseY - ux * half).toFixed(3)}" fill="${c}"/></g>`;
+}
+function renderArrows() {
+  const svg = $('arrows');
+  if (!svg) return;
+  let html = ui.arrows.map((a) => arrowSVG(a, false)).join('');
+  if (arrowDrag && arrowDrag.to !== arrowDrag.from) html += arrowSVG(arrowDrag, true);
+  svg.innerHTML = html;
+}
+
 // ---------------------------------------------------------------- board input (click + drag)
 let drag = null;
 let hoverEl = null;
@@ -1770,16 +1815,19 @@ const setHover = (el) => {
   if (hoverEl) hoverEl.classList.add('hover');
 };
 
-boardEl.addEventListener('contextmenu', (e) => { if (ui.phase === 'play') e.preventDefault(); });
+boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
 boardEl.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.sq');
   if (!el) return;
   e.preventDefault();
-  if (e.button > 0) { // right-click cancels premoves
-    if (e.button === 2 && (ui.premoves.length || ui.preSel)) clearPremoves();
-    return;
+  if (e.button > 0) { // right-click cancels premoves, otherwise it draws arrows and highlights
+    if (e.button !== 2) return;
+    if (ui.premoves.length || ui.preSel) return clearPremoves();
+    arrowDrag = { from: +el.dataset.sq, to: +el.dataset.sq, color: annotColor(e) };
+    return renderArrows();
   }
   const i = +el.dataset.sq;
+  if (ui.arrows.length || ui.marks.length) { ui.arrows = []; ui.marks = []; renderArrows(); renderBoard(); } // a left-click clears them, like chess.com
   if (ui.promo) { ui.promo = null; return render(); }
   if (ui.predict) {
     const t = ui.moves.find((x) => x.to === i);
@@ -1824,6 +1872,11 @@ boardEl.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
+  if (arrowDrag) {
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('#board .sq');
+    if (el && +el.dataset.sq !== arrowDrag.to) { arrowDrag.to = +el.dataset.sq; renderArrows(); }
+    return;
+  }
   if (!drag) return;
   if (!drag.moved) {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
@@ -1838,6 +1891,20 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
+  if (arrowDrag && e.button === 2) {
+    const { from, to, color } = arrowDrag;
+    arrowDrag = null;
+    if (from === to) { // a square: toggle its highlight
+      const k = ui.marks.findIndex((x) => x.sq === from);
+      if (k >= 0 && ui.marks[k].color === color) ui.marks.splice(k, 1);
+      else { if (k >= 0) ui.marks.splice(k, 1); ui.marks.push({ sq: from, color }); }
+      return render();
+    }
+    const k = ui.arrows.findIndex((x) => x.from === from && x.to === to);
+    if (k >= 0 && ui.arrows[k].color === color) ui.arrows.splice(k, 1);
+    else { if (k >= 0) ui.arrows.splice(k, 1); ui.arrows.push({ from, to, color }); }
+    return renderArrows();
+  }
   if (!drag) return;
   const d = drag;
   drag = null;
@@ -2138,6 +2205,7 @@ function openRules() {
         <li><b>Coins and shop:</b> earn 1 coin per move, plus the defeated piece's value when you win a spin, and 2 coins when your attacker loses one. Pawn 3, knight 8, bishop 8, rook 12, queen 20. Buying uses your turn. Bought pieces go on an empty square in your half (pawns not on your back rank), can block a check, and can't give check when placed.</li>
         <li><b>Secret Swap:</b> takes your turn and can't be used while you're in check. The move list shows that a swap happened, but not which pieces. A swapped piece is revealed when it makes a move its disguise couldn't.</li>
         <li><b>Clock:</b> each player has 10 minutes for the whole game, counting down on their turn. Run out and you lose, unless your opponent only has a king (or a king and one bishop or knight), which is a draw.</li>
+        <li><b>Arrows:</b> right-click and drag to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
         <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. Pawns auto-promote to a queen. Right-click, or click an empty square, to cancel.</li>
         <li><b>Pass &amp; play:</b> a privacy screen hides the board between turns so the next player can take the device.</li>
         <li><b>Accounts:</b> sign in (bottom of the sidebar) with a username and password. Online games between two signed-in players are rated per mode (everyone starts at 1200). A game counts once both players’ browsers report the same result. Games against the bots are saved to your stats.</li>
