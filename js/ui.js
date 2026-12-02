@@ -5,6 +5,7 @@ const I = globalThis.TGIcons;
 const Bot = globalThis.TGBot;
 const Jules = globalThis.TGJules;
 const Mini = globalThis.TGMini;
+const Acc = globalThis.TGAccounts;
 const BOTS = {
   v1: { engine: Bot, name: Bot.NAME, tag: 'A friendly sparring partner', icon: I.robot },
   jules: { engine: Jules, name: Jules.NAME, tag: 'Best chess player of all time', icon: I.crown },
@@ -283,7 +284,7 @@ function bindConn(n, conn) {
   conn.on('open', () => {
     if (ui.net !== n) return;
     n.status = 'connected';
-    send({ t: 'hello', name: ui.myName || (n.role === 'host' ? 'Host' : 'Guest') });
+    send({ t: 'hello', name: onlineName(n.role === 'host' ? 'Host' : 'Guest'), uid: Acc.me() ? Acc.me().id : null });
     refresh();
   });
   conn.on('data', (data) => { if (ui.net === n) onNet(typeof data === 'string' ? JSON.parse(data) : data); });
@@ -316,10 +317,11 @@ function onNet(m) {
   if (m.t === 'busy') { if (n.onEarlyClose && !ui.online) n.onEarlyClose(); return; }
   if (m.t === 'hello') {
     n.oppName = String(m.name || 'Opponent').slice(0, 16);
+    n.oppUid = typeof m.uid === 'string' ? m.uid : null;
     if (n.role === 'host') startOnlineGame(n.mode);
     return refresh();
   }
-  if (m.t === 'start' && n.role === 'guest') { n.myColor = m.hostColor ? other(m.hostColor) : B; return beginOnline(m.mode, m.G, m.names); }
+  if (m.t === 'start' && n.role === 'guest') { n.myColor = m.hostColor ? other(m.hostColor) : B; return beginOnline(m.mode, m.G, m.names, m.uids); }
   if (m.t === 'act') applyRemote(m.a);
 }
 
@@ -328,12 +330,16 @@ function startOnlineGame(mode) {
   const g = E.newGame({ [mode]: true });
   g.gid = makeCode() + makeCode(); // tells this game's messages apart from the last one's
   n.myColor = Math.random() < 0.5 ? W : B; // colours are random
-  const names = { [n.myColor]: ui.myName || 'Host', [other(n.myColor)]: n.oppName || 'Guest' };
-  send({ t: 'start', mode, G: g, names, hostColor: n.myColor });
-  beginOnline(mode, g, names);
+  const names = { [n.myColor]: onlineName('Host'), [other(n.myColor)]: n.oppName || 'Guest' };
+  const uids = { [n.myColor]: Acc.me() ? Acc.me().id : null, [other(n.myColor)]: n.oppUid || null };
+  send({ t: 'start', mode, G: g, names, hostColor: n.myColor, uids });
+  beginOnline(mode, g, names, uids);
 }
 
-function beginOnline(mode, g, names) {
+/** The name shown online: your account name when signed in. */
+function onlineName(fallback) { return Acc.me() ? Acc.me().display : ui.myName || fallback; }
+
+function beginOnline(mode, g, names, uids = {}) {
   if (ui.net) { clearTimeout(ui.net.timer); ui.net.onEarlyClose = null; }
   G = g;
   ui.online = true;
@@ -348,6 +354,10 @@ function beginOnline(mode, g, names) {
   ui.viewer = ui.net.myColor;
   ui.clock = { w: 0, b: 0, running: null, since: 0 };
   ui.ready = { w: false, b: false };
+  ui.uids = uids || {}; ui.rate = {}; ui.rated = null;
+  for (const c of [W, B]) { // show both players' ratings for this mode
+    if (ui.uids[c]) Acc.ratingOf(ui.uids[c], mode).then((r) => { if (G === g && r != null) { ui.rate[c] = r; render(); } });
+  }
   Object.assign(ui, { selected: null, moves: [], tool: null, swapFirst: null, fresh: null, flash: '', flipped: false, showResult: false, drawOffered: false, premoves: [], preSel: false });
   const steps = setupSteps();
   ui.setupQueue = steps.length ? [{ color: ui.viewer, steps, started: true }] : [];
@@ -571,10 +581,11 @@ const avatar = (c, cls = '') => `<div class="avatar ${c} ${cls}">${pieceSVG('P',
 
 function renderBar(el, c) {
   const you = (ui.online || ui.bot) && c === ui.viewer ? ' · you' : '';
+  const rate = ui.online && ui.rate && ui.rate[c] != null ? ` · ${ui.rate[c]}` : '';
   el.innerHTML = `
     ${avatar(c)}
     <div class="who">
-      <div class="name"><span class="nm">${nm(c)}</span><span class="tag">(${COLOR[c]}${you})</span><span class="chips">${publicChips(c)}</span></div>
+      <div class="name"><span class="nm">${nm(c)}</span><span class="tag">(${COLOR[c]}${you}${rate})</span><span class="chips">${publicChips(c)}</span></div>
       <div class="caps">${capturedHTML(c)}</div>
     </div>
     <div class="clock" data-c="${c}"><span class="ci">${I.clock}</span><span class="ct">${fmtLeft(c)}</span></div>`;
@@ -1111,6 +1122,7 @@ function overCard() {
   }).join('');
   return `<div class="card"><h3>${r.winner ? `${I.trophy} ${nm(r.winner)} won` : '½ Draw'}</h3><p>${resultText()}</p>
     <div class="btn-row"><button class="btn primary" data-act="rematch">Rematch</button><button class="btn" data-act="new">New Game</button></div>
+    ${ui.rated ? `<div class="rated ${ui.rated.cls || ''}">${ui.rated.html || esc(ui.rated.text)}</div>` : ''}
     ${ui.flash ? `<div class="flash">${ui.flash}</div>` : ''}
     ${reveal}</div>`;
 }
@@ -1425,6 +1437,113 @@ function gameOver() {
   overlay.classList.add('hidden');
   sound('end');
   render();
+  reportResult();
+}
+
+// ---------------------------------------------------------------- accounts: results and ratings
+const outcomeFor = (c) => (!G.result.winner ? 'draw' : G.result.winner === c ? 'win' : 'loss');
+/** Send the result to the account server: rated for online games between two signed-in players, stats for bot games. */
+function reportResult() {
+  ui.rated = null;
+  const me = Acc.me();
+  if (!G.result) return;
+  if (ui.bot) { if (me) Acc.reportBot(ui.bot.id, ui.gameMode, outcomeFor(ui.viewer)); return; }
+  if (!ui.online) return;
+  if (!me) { ui.rated = { text: 'Sign in to play rated games.' }; return render(); }
+  const opp = ui.uids && ui.uids[other(ui.viewer)];
+  if (!opp || !G.gid) { ui.rated = { text: 'Unrated: your opponent isn’t signed in.' }; return render(); }
+  const game = G, color = ui.viewer, before = ui.rate[color];
+  ui.rated = { text: 'Rated game: saving the result…' };
+  render();
+  const show = (g) => {
+    if (G !== game) return true;
+    if (!g || g.pending) return false;
+    if (g.result === 'disputed') ui.rated = { text: 'The two results didn’t match, so this game wasn’t rated.' };
+    else {
+      const d = color === W ? g.white_delta : g.black_delta;
+      const now = before != null ? before + d : Acc.rating(ui.gameMode);
+      ui.rated = { cls: d > 0 ? 'up' : d < 0 ? 'down' : '', html: `Rated: <b>${d >= 0 ? '+' : ''}${d}</b>, your ${esc(modeInfo(ui.gameMode).name)} rating is now <b>${now}</b>.` };
+      ui.rate[color] = now;
+      if (ui.rate[other(color)] != null) ui.rate[other(color)] -= d;
+    }
+    render();
+    return true;
+  };
+  let tries = 0;
+  const poll = () => Acc.gameResult(game.gid).then((g) => {
+    if (show(g) || ++tries > 12) { if (tries > 12 && G === game) { ui.rated = { text: 'Waiting for your opponent to confirm the result. It counts once they do.' }; render(); } return; }
+    setTimeout(poll, 1500);
+  }).catch(() => {});
+  Acc.report(game.gid, ui.gameMode, color, outcomeFor(color), opp)
+    .then((g) => { if (!show(g)) setTimeout(poll, 1500); })
+    .catch((e) => { if (G === game) { ui.rated = { text: e.message }; render(); } });
+}
+
+// ---------------------------------------------------------------- accounts: sidebar button and account window
+function renderAccountBtn() {
+  const me = Acc.me();
+  $('account-ic').innerHTML = I.user;
+  $('account-label').textContent = me ? `${me.display} · ${Acc.rating('all')}` : 'Sign in';
+}
+let accountTab = 'in';
+function openAccount(note = '') {
+  ui.lobbyOpen = false;
+  const me = Acc.me();
+  const head = `<div class="modal-head"><h2>${I.user} ${me ? esc(me.display) : 'Your account'}</h2><button class="btn ghost small" data-close>✕</button></div>`;
+  if (!me) {
+    modal.innerHTML = `<div class="modal" role="dialog" aria-label="Account">${head}<div class="modal-body">
+      <div class="acct-tabs"><button class="tab ${accountTab === 'in' ? 'active' : ''}" data-acct-tab="in">Sign in</button><button class="tab ${accountTab === 'up' ? 'active' : ''}" data-acct-tab="up">Create account</button></div>
+      <p class="lobby-help">${accountTab === 'up' ? 'Pick a username and password. No email needed. Your online games get rated, and your record against the bots is saved.' : 'Sign in to play rated games and keep your stats.'}</p>
+      ${note ? `<div class="flash">${esc(note)}</div>` : ''}
+      <form class="acct-form" id="acct-form" autocomplete="on">
+        <input id="acct-name" maxlength="16" placeholder="Username" autocomplete="username" spellcheck="false" aria-label="Username" value="${esc(store.get('lastUser', ''))}">
+        <input id="acct-pass" type="password" placeholder="Password" autocomplete="${accountTab === 'up' ? 'new-password' : 'current-password'}" aria-label="Password">
+        <button class="btn primary big" type="submit" id="acct-go">${accountTab === 'up' ? 'Create account' : 'Sign in'}</button>
+        <div class="flash err hidden" id="acct-err"></div>
+      </form>
+      ${accountTab === 'up' ? '<p class="lobby-help">Usernames are 3 to 16 letters, numbers or underscores. There’s no password reset, so pick one you’ll remember.</p>' : ''}
+    </div></div>`;
+    modal.classList.remove('hidden');
+    modal.querySelectorAll('[data-acct-tab]').forEach((b) => b.addEventListener('click', () => { accountTab = b.dataset.acctTab; openAccount(); }));
+    $('acct-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = $('acct-name').value.trim(), pass = $('acct-pass').value, err = $('acct-err'), go = $('acct-go');
+      err.classList.add('hidden');
+      go.disabled = true; go.textContent = accountTab === 'up' ? 'Creating…' : 'Signing in…';
+      (accountTab === 'up' ? Acc.signUp(name, pass) : Acc.signIn(name, pass))
+        .then(() => { store.set('lastUser', name); openAccount(); })
+        .catch((x) => { err.textContent = x.message; err.classList.remove('hidden'); go.disabled = false; go.textContent = accountTab === 'up' ? 'Create account' : 'Sign in'; });
+    });
+    ($('acct-name').value ? $('acct-pass') : $('acct-name')).focus();
+    return;
+  }
+  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Account">${head}<div class="modal-body"><p class="lobby-wait"><span class="spinner"></span>Loading your stats…</p></div></div>`;
+  modal.classList.remove('hidden');
+  Acc.getProfile(me.username).then((p) => {
+    if (!Acc.me() || modal.classList.contains('hidden') || !p) return;
+    const rows = MODES.map((m) => {
+      const r = p.ratings.find((x) => x.mode === m.key);
+      return `<tr><td>${m.icon} ${m.name}</td><td class="num">${r ? `<b>${r.rating}</b>` : '<span class="muted">1200</span>'}</td><td class="num">${r ? `${r.wins}–${r.losses}–${r.draws}` : '<span class="muted">no games</span>'}</td></tr>`;
+    }).join('');
+    const all = p.ratings.find((x) => x.mode === 'all');
+    const bot = (id) => { const b = p.bots[id] || { win: 0, loss: 0, draw: 0 }; return `<tr><td>${BOTS[id].icon} ${esc(BOTS[id].name)}</td><td class="num">${b.win}–${b.loss}–${b.draw}</td></tr>`; };
+    const recent = p.recent.length ? p.recent.map((g) => {
+      const res = g.result === 'disputed' ? 'not rated' : g.result === 'draw' ? 'Draw' : g.result === g.color ? 'Win' : 'Loss';
+      return `<tr><td>${res}</td><td>vs ${esc(g.opponent || 'deleted player')}</td><td>${esc(modeInfo(g.mode).name)}</td><td class="num ${g.delta > 0 ? 'up' : g.delta < 0 ? 'down' : ''}">${g.rated ? `${g.delta >= 0 ? '+' : ''}${g.delta}` : ''}</td></tr>`;
+    }).join('') : '<tr><td class="muted">No rated games yet. Play online against someone who’s signed in.</td></tr>';
+    modal.querySelector('.modal-body').innerHTML = `
+      <div class="acct-summary"><div><div class="acct-big">${all ? all.rating : 1200}</div><div class="muted">Overall rating</div></div>
+        <div><div class="acct-big">${all ? `${all.wins}–${all.losses}–${all.draws}` : '0–0–0'}</div><div class="muted">Rated record (W–L–D)</div></div></div>
+      <div class="section-label">Ratings by mode</div><table class="acct-table">${rows}</table>
+      <div class="section-label">Against the bots (W–L–D)</div><table class="acct-table">${bot('v1')}${bot('jules')}</table>
+      <div class="section-label">Recent rated games</div><table class="acct-table">${recent}</table>
+      <div class="btn-row"><button class="btn" data-acct="signout">Sign out</button></div>`;
+    modal.querySelector('[data-acct="signout"]').addEventListener('click', () => { Acc.signOut().then(() => { accountTab = 'in'; openAccount(); }); });
+  }).catch((e) => {
+    if (modal.classList.contains('hidden')) return;
+    modal.querySelector('.modal-body').innerHTML = `<div class="flash err">${esc(e.message)}</div><div class="btn-row"><button class="btn" data-acct="signout">Sign out</button></div>`;
+    modal.querySelector('[data-acct="signout"]').addEventListener('click', () => { Acc.signOut().then(() => openAccount()); });
+  });
 }
 
 function capturesNow() { return G.captured.w.length + G.captured.b.length; }
@@ -1931,8 +2050,10 @@ function renderLobby() {
       <button class="btn" data-lobby="cancel">Cancel</button>`;
   } else {
     body = `
-      <div class="section-label">Your name</div>
+      ${Acc.me() ? `<div class="section-label">Playing as</div><p class="acct-line">${I.user} <b>${esc(Acc.me().display)}</b> · ${modeInfo(ui.gameMode).name} rating <b>${Acc.rating(ui.gameMode)}</b>. Games against other signed-in players are rated.</p>`
+    : `<div class="section-label">Your name</div>
       <div class="names one"><input id="my-name" maxlength="16" value="${esc(ui.myName)}" placeholder="Your name" aria-label="Your name"></div>
+      <p class="acct-line"><button class="linkish" data-lobby="signin">Sign in</button> to play rated games.</p>`}
       <div class="card quick-card"><div><h3>${I.bolt} Play a random opponent</h3><p>Get matched with anyone else looking for a <b>${mode.icon} ${mode.name}</b> game.</p></div>
         <button class="btn primary" data-lobby="quick">Find Opponent</button></div>
       <div class="online-grid">
@@ -1955,6 +2076,7 @@ function renderLobby() {
   };
   modal.querySelectorAll('[data-lobby]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.lobby;
+    if (a === 'signin') { accountTab = 'in'; return openAccount(); }
     if (a === 'create') { saveName(); netHost(ui.gameMode); renderLobby(); }
     if (a === 'quick') { saveName(); quickSearch(ui.gameMode); renderLobby(); }
     if (a === 'join') {
@@ -2015,6 +2137,7 @@ function openRules() {
         <li><b>Clock:</b> each player has 10 minutes for the whole game, counting down on their turn. Run out and you lose, unless your opponent only has a king (or a king and one bishop or knight), which is a draw.</li>
         <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. Pawns auto-promote to a queen. Right-click, or click an empty square, to cancel.</li>
         <li><b>Pass &amp; play:</b> a privacy screen hides the board between turns so the next player can take the device.</li>
+        <li><b>Accounts:</b> sign in (bottom of the sidebar) with a username and password. Online games between two signed-in players are rated per mode (everyone starts at 1200). A game counts once both players’ browsers report the same result. Games against the bots are saved to your stats.</li>
         <li><b>Online:</b> create a game and send the invite link (or 5-letter code), or press <b>Find Opponent</b> to be matched with a random player in the same mode.</li>
       </ul>
     </div></div>`;
@@ -2039,6 +2162,10 @@ function renderSound() {
 }
 $('sound-toggle').addEventListener('click', () => { ui.sound = !ui.sound; store.set('sound', ui.sound); renderSound(); if (ui.sound) sound('move'); });
 renderSound();
+$('account-btn').addEventListener('click', () => openAccount());
+Acc.onChange(() => { renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); });
+renderAccountBtn();
+Acc.init();
 window.addEventListener('beforeunload', () => { try { if (ui.net && ui.net.peer) ui.net.peer.destroy(); } catch { /* ignore */ } });
 
 // Expose for debugging / automated checks.

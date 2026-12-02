@@ -14,7 +14,7 @@ function load() {
     sbPromise = new Promise((ok, fail) => {
       if (!window.crypto || !crypto.subtle) return fail(new Error('no-crypto'));
       const done = () => {
-        try { ok(window.supabase.createClient(ONLINE.url, ONLINE.key, { auth: { persistSession: false } })); } catch (e) { fail(e); }
+        try { ok(window.supabase.createClient(ONLINE.url, ONLINE.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'gg-auth' } })); } catch (e) { fail(e); }
       };
       if (window.supabase) return done();
       const s = document.createElement('script');

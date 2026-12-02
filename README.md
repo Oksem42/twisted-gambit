@@ -48,6 +48,17 @@ Online play runs through **Supabase Realtime** (the same project as Charmed Hold
 
 **Play it online:** https://oksem42.github.io/twisted-gambit/ (hosted with GitHub Pages; send friends this link).
 
+## Accounts and ratings
+
+Players can sign in with a **username and password** (sidebar, bottom). Online games between two signed-in players are **rated** per mode with Elo (everyone starts at 1200), and games against Bot v1 and Jules are saved to each player's stats. A rated game counts only when **both** players' browsers report the same result, and the ratings are calculated by the database itself, so nobody can edit their own rating.
+
+One-time setup in the Supabase project (the same one used for online play):
+
+1. **SQL Editor → New query**: paste all of `supabase-accounts.sql` and click **Run**. (Safe to run again.)
+2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email", then **Save**. Accounts use made-up addresses like `name@players.gerasimos-gambit.com`, which are never emailed.
+
+Usernames are 3–16 letters, numbers or underscores. There's no password reset by email; you can delete or change a player in **Authentication → Users**.
+
 ## Tests
 
 The rules engine (`js/engine.js`) is plain JavaScript with no DOM. Tests live in `tests/engine.test.js`:

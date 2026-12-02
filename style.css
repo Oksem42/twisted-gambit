@@ -561,3 +561,26 @@ a { color: inherit; }
 
 /* The Powers card stays pinned to the top of the panel while the moves scroll under it */
 .card.powers { position: sticky; top: 0; z-index: 6; box-shadow: 0 0 0 12px var(--panel), 0 20px 14px -6px #000a; }
+
+/* ------------------------------------------------ accounts */
+#account-ic .gi { width: 22px; height: 22px; }
+#account-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.acct-tabs .tab { flex: 1; padding: 10px; border: 0; border-radius: 6px; background: var(--panel-row); color: var(--text-2); font-weight: 800; }
+.acct-tabs .tab.active { background: #3d3b38; color: var(--text); }
+.acct-form { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.acct-form input { padding: 12px; border-radius: 6px; border: 1px solid var(--line); background: #1f1e1b; color: var(--text); font: inherit; font-size: 15px; }
+.acct-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.acct-summary > div { padding: 12px; border-radius: 8px; background: var(--panel-row); }
+.acct-big { font-size: 26px; font-weight: 900; }
+.acct-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 14px; }
+.acct-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+.acct-table td .gi { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+.acct-table .num { text-align: right; white-space: nowrap; }
+.muted { color: var(--muted); }
+.up { color: var(--green-hi); } .down { color: #ff7b6b; }
+.rated { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: #1f1e1b; color: var(--text-2); font-size: 14px; }
+.rated.up b { color: var(--green-hi); } .rated.down b { color: #ff7b6b; }
+.acct-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text-2); font-size: 14px; margin: 4px 0 12px; }
+.acct-line .gi { width: 18px; height: 18px; }
+.linkish { border: 0; background: none; padding: 0; color: var(--green-hi); font-weight: 800; text-decoration: underline; }
