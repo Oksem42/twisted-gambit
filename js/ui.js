@@ -15,23 +15,23 @@ const COLOR = { w: 'White', b: 'Black' };
 
 // Each twist is its own game mode.
 const MODES = [
-  { key: 'hiddenQueen', name: 'Secret Queen', icon: I.queen,
+  { key: 'hiddenQueen', name: 'Secret Queen', icon: I.queen, tag: 'A pawn that’s secretly a queen',
     desc: 'You keep your normal queen and get a second, secret queen disguised as one of your pawns. It stays a "pawn" as long as it moves like one, and is revealed the moment it makes a queen move.' },
-  { key: 'traitor', name: 'Traitor', icon: I.traitor,
+  { key: 'traitor', name: 'Traitor', icon: I.traitor, tag: 'Steal one enemy move',
     desc: 'Secretly mark one enemy piece. Once per game, take control of it for a single move, even to capture its own teammates.' },
-  { key: 'objective', name: 'Hidden Objective', icon: I.objective,
+  { key: 'objective', name: 'Hidden Objective', icon: I.objective, tag: 'Win with a secret goal',
     desc: 'Each player draws a secret goal. Complete it, or checkmate the king, to win.' },
-  { key: 'swap', name: 'Secret Swap', icon: I.swap,
+  { key: 'swap', name: 'Secret Swap', icon: I.swap, tag: 'Two pieces trade identities',
     desc: 'Once per game, swap the identities of two of your pieces. To your opponent they keep their old look.' },
-  { key: 'mines', name: 'Landmine', icon: I.mine,
+  { key: 'mines', name: 'Landmine', icon: I.mine, tag: 'Hidden mines in enemy land',
     desc: "Each player secretly plants 2 mines in the opponent's half. Any enemy piece except the king that lands on one is blown up." },
-  { key: 'prophecy', name: 'Prophecy', icon: I.prophecy,
+  { key: 'prophecy', name: 'Prophecy', icon: I.prophecy, tag: 'Predict their move, move twice',
     desc: "After your move, secretly predict your opponent's reply. If they play exactly that, you get a double move. Recharges 5 turns after each use." },
-  { key: 'shifter', name: 'Shapeshifter', icon: I.shifter,
+  { key: 'shifter', name: 'Shapeshifter', icon: I.shifter, tag: 'Becomes what it captures',
     desc: 'Secretly pick one of your pieces. Each time it captures, it becomes the piece it captured, but keeps its old look.' },
-  { key: 'gambler', name: "Gambler's Gambit", icon: I.wheel,
+  { key: 'gambler', name: "Gambler's Gambit", icon: I.wheel, tag: 'Every capture spins a wheel',
     desc: 'Every capture spins a wheel, and better pieces get bigger slices. Whoever it lands on takes the other. Only the king always wins. Earn coins and buy new pieces in the shop.' },
-  { key: 'powers', name: '"Regular chess"', icon: I.bolt,
+  { key: 'powers', name: '"Regular chess"', icon: I.bolt, tag: 'chess but normal',
     desc: 'chess but normal' },
 ];
 const modeInfo = (k) => MODES.find((m) => m.key === k) || MODES[0];
@@ -340,6 +340,7 @@ function startOnlineGame(mode) {
 function onlineName(fallback) { return Acc.me() ? Acc.me().display : ui.myName || fallback; }
 
 function beginOnline(mode, g, names, uids = {}) {
+  showGame();
   if (ui.net) { clearTimeout(ui.net.timer); ui.net.onEarlyClose = null; }
   G = g;
   ui.online = true;
@@ -1285,6 +1286,7 @@ function runSetup() {
 }
 
 function startLocalGame(mode) {
+  showGame();
   netTeardown();
   cancelSpin();
   resetTransient();
@@ -1303,6 +1305,7 @@ function startLocalGame(mode) {
 
 // ---------------------------------------------------------------- bot games
 function startBotGame(mode, id = 'v1') {
+  showGame();
   netTeardown();
   cancelSpin();
   ui.gameMode = mode;
@@ -1950,8 +1953,8 @@ function cancelLobby() {
 modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) cancelLobby(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) cancelLobby(); });
 
-function openNewGame() {
-  let mode = ui.gameMode;
+function openNewGame(preMode) {
+  let mode = preMode && MODES.some((m) => m.key === preMode) ? preMode : ui.gameMode;
   ui.lobbyOpen = false;
   const draw = () => {
     modal.innerHTML = `<div class="modal" role="dialog" aria-label="New game">
@@ -2144,14 +2147,157 @@ function openRules() {
   modal.classList.remove('hidden');
 }
 
+// ---------------------------------------------------------------- home page (mode showcase)
+const homeEl = $('home'), layoutEl = document.querySelector('.layout');
+const homeOn = () => !homeEl.classList.contains('hidden');
+function setNav(which) {
+  document.querySelectorAll('.side-nav [data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === which));
+}
+function showGame() {
+  if (!homeOn()) return;
+  homeEl.classList.add('hidden');
+  layoutEl.classList.remove('hidden');
+  stopDemo();
+  setNav('play');
+}
+function showHome() {
+  closeModal();
+  layoutEl.classList.add('hidden');
+  homeEl.classList.remove('hidden');
+  setNav('home');
+  renderHome();
+}
+function renderHome() {
+  homeEl.innerHTML = `<div class="home-wrap">
+    <div class="home-hero">
+      <div class="demo-board" id="demo-board" aria-hidden="true"></div>
+      <div class="hero-text">
+        <div class="eyebrow">Gerasimos Gambit</div>
+        <h1>Chess, with secrets</h1>
+        <p class="hero-sub">Real chess rules, plus one twist per game: hidden queens, landmines, traitors, prophecies, a capture roulette wheel and more. Play a friend, a stranger online, or the bots.</p>
+        <div class="demo-cap" id="demo-cap"></div>
+        <div class="hero-btns">
+          <button class="btn primary big" data-home="play">Play now</button>
+          <button class="btn big secondary" data-home="online">${I.globe} Play online</button>
+          <button class="btn big secondary" data-home="jules">${I.crown} Play Jules</button>
+        </div>
+        <div class="hero-acct" id="hero-acct"></div>
+      </div>
+    </div>
+    <div class="home-title">Game modes</div>
+    <div class="mode-grid">${MODES.map((m) => `
+      <button class="mode-tile" data-home-mode="${m.key}">
+        <span class="mt-ic">${m.icon}</span>
+        <span class="mt-name">${m.name}</span>
+        <span class="mt-tag">${m.tag}</span>
+      </button>`).join('')}</div>
+    <div class="home-row">
+      <div class="card leader"><h3>${I.trophy} Top players</h3><ol id="leaders"><li class="muted">Loading…</li></ol></div>
+      <div class="card how"><h3>${I.book} How it works</h3>
+        <p>Pick a mode and set up your secret, like which pawn is your hidden queen. Then play real chess: checkmate still wins. Your opponent only sees what's on the board.</p>
+        <button class="btn" data-home="rules">Read the rules</button></div>
+    </div>
+  </div>`;
+  homeEl.querySelectorAll('[data-home-mode]').forEach((b) => b.addEventListener('click', () => openNewGame(b.dataset.homeMode)));
+  homeEl.querySelectorAll('[data-home]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.home;
+    if (a === 'play') openNewGame();
+    if (a === 'online') openLobby();
+    if (a === 'jules') startBotGame(ui.gameMode, 'jules');
+    if (a === 'rules') openRules();
+    if (a === 'account') openAccount();
+  }));
+  renderHomeAccount();
+  loadLeaders();
+  startDemo();
+}
+function renderHomeAccount() {
+  const el = $('hero-acct');
+  if (!el) return;
+  const me = Acc.me();
+  el.innerHTML = me
+    ? `${I.user} Signed in as <b>${esc(me.display)}</b> · rating <b>${Acc.rating('all')}</b> · <button class="linkish" data-home-acct>Your profile</button>`
+    : `${I.user} <button class="linkish" data-home-acct>Sign in</button> to play rated games and climb the leaderboard.`;
+  el.querySelector('[data-home-acct]').addEventListener('click', () => openAccount());
+}
+function loadLeaders() {
+  const list = () => $('leaders');
+  Acc.leaderboard(5).then((rows) => {
+    if (!list()) return;
+    list().innerHTML = rows.length
+      ? rows.map((r, i) => `<li><span class="rank">${i + 1}</span><span class="who">${esc(r.name || 'Player')}</span><span class="muted">${r.games} game${r.games === 1 ? '' : 's'}</span><b>${r.rating}</b></li>`).join('')
+      : '<li class="muted">No rated games yet. Sign in and play someone online to be first.</li>';
+  }).catch(() => { if (list()) list().innerHTML = '<li class="muted">The leaderboard is offline right now.</li>'; });
+}
+
+// The hero board loops short demos of the twists.
+const DEMOS = [
+  { cap: `${I.queen} <b>Secret Queen:</b> that pawn was a queen all along.`,
+    pieces: [['a', 'P', 'w', 'd2'], ['k', 'K', 'w', 'g1'], ['r', 'R', 'b', 'h6'], ['K', 'K', 'b', 'g8'], ['p', 'P', 'b', 'f7'], ['p2', 'P', 'b', 'g7']],
+    steps: [[900, 'move', 'a', 'd4'], [2000, 'move', 'a', 'g7', 'Q', 'p2']] },
+  { cap: `${I.mine} <b>Landmine:</b> a hidden mine blows up the knight.`,
+    pieces: [['n', 'N', 'b', 'g8'], ['k', 'K', 'w', 'e1'], ['K', 'K', 'b', 'e8'], ['p', 'P', 'w', 'e4'], ['p2', 'P', 'b', 'e5']],
+    steps: [[900, 'mark', 'f6', 'mine'], [1500, 'move', 'n', 'f6'], [2050, 'boom', 'n', 'f6']] },
+  { cap: `${I.wheel} <b>Gambler's Gambit:</b> a 1-in-10 spin and the pawn takes the queen.`,
+    pieces: [['p', 'P', 'w', 'e4'], ['q', 'Q', 'b', 'd5'], ['k', 'K', 'w', 'g1'], ['K', 'K', 'b', 'g8']],
+    steps: [[900, 'wheel', 'd5'], [2300, 'move', 'p', 'd5', null, 'q']] },
+  { cap: `${I.pw_magnet} <b>"Regular chess":</b> a magnet pulls enemy pieces toward it.`,
+    pieces: [['r', 'R', 'b', 'd8'], ['n', 'N', 'b', 'a4'], ['b', 'B', 'b', 'h4'], ['k', 'K', 'w', 'e1'], ['K', 'K', 'b', 'g8']],
+    steps: [[800, 'magnet', 'd4'], [1900, 'move', 'r', 'd7'], [1900, 'move', 'n', 'b4'], [1900, 'move', 'b', 'g4']] },
+];
+let demoTimers = [], demoIndex = 0;
+function stopDemo() { demoTimers.forEach(clearTimeout); demoTimers = []; }
+const demoPos = (name) => ({ left: `${E.FILES.indexOf(name[0]) * 12.5}%`, top: `${(8 - Number(name[1])) * 12.5}%` });
+function startDemo() {
+  stopDemo();
+  const board = $('demo-board');
+  if (!board) return;
+  let squares = '';
+  for (let r = 7; r >= 0; r--) for (let f = 0; f < 8; f++) squares += `<span class="${(f + r) % 2 ? 'l' : 'd'}"></span>`;
+  const play = () => {
+    if (!homeOn() || !$('demo-board')) return;
+    const demo = DEMOS[demoIndex++ % DEMOS.length];
+    board.innerHTML = `<div class="demo-sq">${squares}</div>`;
+    $('demo-cap').innerHTML = demo.cap;
+    const els = {};
+    for (const [id, t, c, at] of demo.pieces) {
+      const el = document.createElement('div');
+      el.className = 'demo-pc';
+      el.innerHTML = pieceSVG(t, c);
+      Object.assign(el.style, demoPos(at));
+      board.appendChild(el);
+      els[id] = el;
+    }
+    const fx = (at, cls, html = '') => { const d = document.createElement('div'); d.className = `demo-fx ${cls}`; d.innerHTML = html; Object.assign(d.style, demoPos(at)); board.appendChild(d); return d; };
+    for (const [ms, kind, a, b, c, victim] of demo.steps) {
+      demoTimers.push(setTimeout(() => {
+        if (kind === 'move') {
+          if (victim && els[victim]) els[victim].classList.add('gone');
+          Object.assign(els[a].style, demoPos(b));
+          if (c) demoTimers.push(setTimeout(() => { els[a].innerHTML = pieceSVG(c, 'w'); els[a].classList.add('reveal'); }, 450));
+        }
+        if (kind === 'mark') fx(a, 'mine-mark', I.mine);
+        if (kind === 'boom') { els[a].classList.add('gone'); fx(b, 'boom-fx', I.boom); }
+        if (kind === 'wheel') fx(a, 'wheel-fx', I.wheel);
+        if (kind === 'magnet') fx(a, 'magnet-fx', I.pw_magnet);
+      }, ms));
+    }
+    demoTimers.push(setTimeout(play, 4200));
+  };
+  play();
+}
+
 // ---------------------------------------------------------------- sidebar
 $('logo-mark').innerHTML = pieceSVG('N', 'w').replace(/#ffffff/g, '#81b64c').replace(/#302e2c/g, '#1e2a14');
 $('nav-ic-play').innerHTML = pieceSVG('P', 'w');
 $('nav-ic-new').innerHTML = I.plus;
+$('nav-ic-home').innerHTML = I.home;
 $('nav-ic-online').innerHTML = I.globe;
 $('nav-ic-rules').innerHTML = I.book;
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
   const n = b.dataset.nav;
+  if (n === 'home') showHome();
+  if (n === 'play') showGame();
   if (n === 'new') openNewGame();
   if (n === 'online') openLobby();
   if (n === 'rules') openRules();
@@ -2163,7 +2309,7 @@ function renderSound() {
 $('sound-toggle').addEventListener('click', () => { ui.sound = !ui.sound; store.set('sound', ui.sound); renderSound(); if (ui.sound) sound('move'); });
 renderSound();
 $('account-btn').addEventListener('click', () => openAccount());
-Acc.onChange(() => { renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); });
+Acc.onChange(() => { renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); if (homeOn()) renderHomeAccount(); });
 renderAccountBtn();
 Acc.init();
 window.addEventListener('beforeunload', () => { try { if (ui.net && ui.net.peer) ui.net.peer.destroy(); } catch { /* ignore */ } });
@@ -2181,6 +2327,6 @@ if (joinCode.length === 5 && netAvailable()) {
   netJoin(joinCode);
   renderLobby();
 } else {
-  openNewGame();
+  showHome();
 }
 })();

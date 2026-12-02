@@ -113,6 +113,14 @@ async function getProfile(username) {
   if (error) throw new Error(friendly(error));
   return data;
 }
+/** The top-rated players overall (only players with at least one rated game). */
+async function leaderboard(limit = 5) {
+  const c = await need();
+  const { data, error } = await c.from('gg_ratings').select('rating, games, wins, gg_profiles(display)')
+    .eq('mode', 'all').gt('games', 0).order('rating', { ascending: false }).limit(limit);
+  if (error) throw new Error(friendly(error));
+  return (data || []).map((r) => ({ name: r.gg_profiles && r.gg_profiles.display, rating: r.rating, games: r.games, wins: r.wins }));
+}
 async function ratingOf(uid, mode) {
   try {
     const { data } = await (await need()).from('gg_ratings').select('rating').eq('player', uid).eq('mode', mode).maybeSingle();
@@ -121,7 +129,7 @@ async function ratingOf(uid, mode) {
 }
 
 globalThis.TGAccounts = {
-  NAME_RE, init, signUp, signIn, signOut, report, gameResult, reportBot, getProfile, ratingOf,
+  NAME_RE, init, signUp, signIn, signOut, report, gameResult, reportBot, getProfile, ratingOf, leaderboard,
   onChange: (f) => listeners.push(f),
   me: () => profile,
   rating: (mode) => (ratings[mode] ? ratings[mode].rating : 1200),
