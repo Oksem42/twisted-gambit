@@ -1460,10 +1460,10 @@ function reportResult() {
     if (!g || g.pending) return false;
     if (g.result === 'disputed') ui.rated = { text: 'The two results didn’t match, so this game wasn’t rated.' };
     else {
-      const d = color === W ? g.white_delta : g.black_delta;
-      const now = before != null ? before + d : Acc.rating(ui.gameMode);
-      ui.rated = { cls: d > 0 ? 'up' : d < 0 ? 'down' : '', html: `Rated: <b>${d >= 0 ? '+' : ''}${d}</b>, your ${esc(modeInfo(ui.gameMode).name)} rating is now <b>${now}</b>.` };
-      ui.rate[color] = now;
+      const d = color === W ? g.white_delta : g.black_delta, mode = ui.gameMode;
+      const say = (now) => { ui.rated = { cls: d > 0 ? 'up' : d < 0 ? 'down' : '', html: `Rated: <b>${d >= 0 ? '+' : ''}${d}</b>${now != null ? `, your ${esc(modeInfo(mode).name)} rating is now <b>${now}</b>` : ''}.` }; ui.rate[color] = now; };
+      if (before != null) say(before + d);
+      else { say(null); Acc.ratingOf(Acc.me().id, mode).then((r) => { if (G === game && r != null) { say(r); render(); } }); } // the start-of-game rating hadn't loaded: ask the server
       if (ui.rate[other(color)] != null) ui.rate[other(color)] -= d;
     }
     render();

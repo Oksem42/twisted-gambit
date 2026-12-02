@@ -5,7 +5,7 @@
 const Relay = globalThis.TGRelay;
 const DOMAIN = 'players.gerasimos-gambit.com';
 const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
-let client = null, profile = null, ratings = {}, problem = '';
+let client = null, profile = null, ratings = {}, problem = '', seq = 0;
 const listeners = [];
 const emailFor = (name) => `${name.trim().toLowerCase()}@${DOMAIN}`;
 const emit = () => listeners.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
@@ -32,10 +32,13 @@ function friendly(e) {
 }
 
 async function loadMe() {
+  const mine = ++seq; // a slower, older check must not overwrite a newer sign-in
   const { data: s } = await client.auth.getSession();
   const user = s && s.session && s.session.user;
+  if (mine !== seq) return;
   if (!user) { profile = null; ratings = {}; return; }
   const { data, error } = await client.from('gg_profiles').select('id, username, display').eq('id', user.id).maybeSingle();
+  if (mine !== seq) return;
   if (error) { problem = friendly(error); profile = null; return; }
   profile = data || null;
   await loadRatings();
