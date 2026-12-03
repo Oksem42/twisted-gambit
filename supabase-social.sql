@@ -170,3 +170,6 @@ begin
 end $$;
 revoke all on function public.gg_award(text[]) from public, anon;
 grant execute on function public.gg_award(text[]) to authenticated;
+
+-- Tell the website's database API about the new tables and functions right away.
+notify pgrst, 'reload schema';
