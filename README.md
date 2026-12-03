@@ -57,6 +57,12 @@ One-time setup in the Supabase project (the same one used for online play):
 1. **SQL Editor → New query**: paste all of `supabase-accounts.sql` and click **Run**. (Safe to run again.)
 2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email", then **Save**. Accounts use made-up addresses like `name@players.gerasimos-gambit.com`, which are never emailed.
 
+3. **Friends and achievements:** also run all of `supabase-social.sql` the same way (after `supabase-accounts.sql`).
+
+**Friends:** add people by username (the sidebar's *Friends*). Friends see who's online, their rating and your head-to-head record, and can invite each other to a game with one click; the invite pops up on the friend's screen within about 20 seconds.
+
+**Achievements:** 16 to unlock, one or two for each twist plus some rare ones (including *Impossible*: beat Jules). The *Achievements* tab shows which you've unlocked and which are still to do. They count in games against the bots and online, not pass & play. Signed in, they're saved to your account; signed out, they're kept in the browser and move to the first account that signs in. They're checked in the player's own browser, so unlike ratings they could be faked by someone determined.
+
 Usernames are 3–16 letters, numbers or underscores. There's no password reset by email; you can delete or change a player in **Authentication → Users**.
 
 ## Tests

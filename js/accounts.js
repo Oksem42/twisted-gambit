@@ -121,6 +121,26 @@ async function leaderboard(limit = 5) {
   if (error) throw new Error(friendly(error));
   return (data || []).map((r) => ({ name: r.gg_profiles && r.gg_profiles.display, rating: r.rating, games: r.games, wins: r.wins }));
 }
+// ---------------------------------------------------------------- friends
+async function call(fn, args) {
+  const { data, error } = await (await need()).rpc(fn, args || {});
+  if (error) throw new Error(/does not exist|schema cache|PGRST202/.test(error.message + error.code) ? 'Friends aren’t set up on the server yet: run supabase-social.sql in Supabase.' : error.message.replace(/^.*?: /, ''));
+  return data;
+}
+const friendsList = () => call('gg_friends_list');
+const addFriend = (username) => call('gg_friend_request', { p_username: username });
+const respondFriend = (username, accept) => call('gg_friend_respond', { p_username: username, p_accept: accept });
+const removeFriend = (username) => call('gg_friend_remove', { p_username: username });
+const ping = () => (profile ? call('gg_ping').catch(() => []) : Promise.resolve([]));
+const invite = (username, code, mode) => call('gg_invite', { p_username: username, p_code: code, p_mode: mode });
+async function myAchievements() {
+  if (!profile) return [];
+  const { data } = await (await need()).from('gg_achievements').select('code, earned_at').eq('player', profile.id);
+  return data || [];
+}
+const award = (codes) => (profile && codes.length ? call('gg_award', { p_codes: codes }).catch(() => {}) : Promise.resolve());
+const inviteDone = (id) => call('gg_invite_done', { p_id: id }).catch(() => {});
+
 async function ratingOf(uid, mode) {
   try {
     const { data } = await (await need()).from('gg_ratings').select('rating').eq('player', uid).eq('mode', mode).maybeSingle();
@@ -130,6 +150,7 @@ async function ratingOf(uid, mode) {
 
 globalThis.TGAccounts = {
   NAME_RE, init, signUp, signIn, signOut, report, gameResult, reportBot, getProfile, ratingOf, leaderboard,
+  friendsList, addFriend, respondFriend, removeFriend, ping, invite, inviteDone, myAchievements, award,
   onChange: (f) => listeners.push(f),
   me: () => profile,
   rating: (mode) => (ratings[mode] ? ratings[mode].rating : 1200),

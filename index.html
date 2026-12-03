@@ -19,6 +19,8 @@
       <button class="side-item active" data-nav="play"><span class="si-ic" id="nav-ic-play"></span><span>Play</span></button>
       <button class="side-item" data-nav="new"><span class="si-ic plus" id="nav-ic-new"></span><span>New Game</span></button>
       <button class="side-item" data-nav="online"><span class="si-ic globe" id="nav-ic-online"></span><span>Play Online</span></button>
+      <button class="side-item" data-nav="friends"><span class="si-ic friends-ic" id="nav-ic-friends"></span><span>Friends</span><span class="nav-badge hidden" id="friends-badge"></span></button>
+      <button class="side-item" data-nav="achievements"><span class="si-ic ach-ic" id="nav-ic-ach"></span><span>Achievements</span></button>
       <button class="side-item" data-nav="rules"><span class="si-ic book" id="nav-ic-rules"></span><span>Rules</span></button>
     </nav>
     <div class="side-foot">
@@ -48,6 +50,8 @@
 
   <div id="overlay" class="overlay hidden"></div>
   <div id="modal" class="modal-backdrop hidden"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="ach-toast" class="ach-toast" role="status" aria-live="polite"></div>
   <div id="drag-ghost" class="pc drag-ghost hidden"></div>
 
   <!-- PeerJS (MIT) connects two browsers directly for online play -->
@@ -59,6 +63,7 @@
   <script src="js/jules.js"></script>
   <script src="js/relay.js"></script>
   <script src="js/accounts.js"></script>
+  <script src="js/achievements.js"></script>
   <script src="js/minigames.js"></script>
   <script src="js/ui.js"></script>
 </body>

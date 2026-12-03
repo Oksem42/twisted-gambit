@@ -6,6 +6,7 @@ const Bot = globalThis.TGBot;
 const Jules = globalThis.TGJules;
 const Mini = globalThis.TGMini;
 const Acc = globalThis.TGAccounts;
+const Ach = globalThis.TGAch;
 const BOTS = {
   v1: { engine: Bot, name: Bot.NAME, tag: 'A friendly sparring partner', icon: I.robot },
   jules: { engine: Jules, name: Jules.NAME, tag: 'Best chess player of all time', icon: I.crown },
@@ -137,6 +138,7 @@ function makeCode() {
   return s;
 }
 function netTeardown() {
+  ui.flashLobby = '';
   const n = ui.net;
   ui.net = null;
   ui.online = false;
@@ -1410,6 +1412,7 @@ function rematch() {
 }
 
 function afterAction() {
+  achievementCheck(false);
   // A piece picked up during the opponent's turn stays picked up when your turn starts.
   const held = ui.preSel && !ui.premoves.length && G.turn === ui.viewer && !G.result ? ui.selected : null;
   ui.selected = null; ui.moves = []; ui.tool = null; ui.swapFirst = null; ui.preSel = false;
@@ -1428,6 +1431,7 @@ function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null;
+  ui.achDeficit = 0;
   drag = null;
   const fxl = $('fx'); if (fxl) fxl.innerHTML = '';
 }
@@ -1445,6 +1449,7 @@ function gameOver() {
   sound('end');
   render();
   reportResult();
+  achievementCheck(true);
 }
 
 // ---------------------------------------------------------------- accounts: results and ratings
@@ -2113,6 +2118,7 @@ function renderLobby() {
         ${navigator.share ? `<button class="btn small" data-lobby="share" ${n.status === 'connecting' ? 'disabled' : ''}>Share…</button>` : ''}
       </div>
       <p class="lobby-wait"><span class="spinner"></span>${n.status === 'connecting' ? 'Creating game…' : n.status === 'connected' ? 'Friend connected! Starting…' : 'Waiting for your friend to join…'}</p>
+      ${ui.flashLobby ? `<div class="flash">${esc(ui.flashLobby)}</div>` : ''}
       <p class="lobby-help">Send the invite link to your friend. Clicking it joins your game straight away. (Or they can open Gerasimos Gambit, click <b>Play Online</b> and type the code.) You'll play <b>${mode.icon} ${mode.name}</b>, and colours are picked at random.</p>
       <button class="btn" data-lobby="cancel">Cancel</button>`;
   } else if (n && n.role === 'guest' && n.status !== 'error' && n.status !== 'closed') {
@@ -2355,11 +2361,183 @@ function startDemo() {
   play();
 }
 
+// ---------------------------------------------------------------- achievements
+/** Check for new achievements (only in bot and online games): during play, and once more when it ends. */
+function achievementCheck(final) {
+  if (!(ui.bot || ui.online) || ui.phase === 'menu' || !G || !G.history) return;
+  const me = ui.viewer;
+  ui.achDeficit = Math.max(ui.achDeficit || 0, material(other(me)) - material(me));
+  const ctx = {
+    G, me, mode: ui.gameMode, bot: ui.bot && ui.bot.id, online: ui.online,
+    won: !!(G.result && G.result.winner === me), mate: !!(G.result && G.result.reason === 'won by checkmate'),
+    timeLeft: timeLeft(me), maxDeficit: ui.achDeficit, find: (id) => E.findById(G, id),
+  };
+  const fresh = Ach.check(ctx, final, !!Acc.me());
+  if (!fresh.length) return;
+  Acc.award(fresh.map((a) => a.id));
+  fresh.forEach((a, k) => setTimeout(() => achievementToast(a), k * 1600));
+}
+function achievementToast(a) {
+  const box = $('ach-toast'), el = document.createElement('div');
+  el.className = 'ach-pop';
+  el.innerHTML = `<span class="ach-badge">${Ach.icon(a)}</span><span><span class="ach-kicker">Achievement unlocked</span><b>${esc(a.name)}</b><span class="muted">${esc(a.desc)}</span></span>`;
+  box.appendChild(el);
+  sound('end');
+  setTimeout(() => el.classList.add('out'), 4200);
+  setTimeout(() => el.remove(), 4800);
+}
+/** Signed in: load the account's achievements, and save any this browser unlocked before signing in. */
+function syncAchievements() {
+  if (!Acc.me()) { Ach.setServer([]); return; }
+  Acc.myAchievements().then((rows) => {
+    Ach.setServer(rows);
+    const guest = Object.keys(Ach.local()); // earned while signed out: they become this account's
+    if (guest.length) Acc.award(guest).then(() => { Ach.clearLocal(); return Acc.myAchievements(); }).then((r) => Ach.setServer(r));
+  }).catch(() => {});
+}
+function openAchievements() {
+  ui.lobbyOpen = false;
+  const have = Ach.unlocked(), done = Ach.LIST.filter((a) => have[a.id]).length;
+  const tile = (a) => {
+    const when = have[a.id] ? new Date(have[a.id]).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const where = a.mode ? modeInfo(a.mode).name : a.rare ? 'Rare' : '';
+    return `<div class="ach-tile ${have[a.id] ? 'got' : ''}"><span class="ach-badge">${Ach.icon(a)}</span>
+      <span class="ach-info"><b>${esc(a.name)}</b><span class="muted">${esc(a.desc)}</span><span class="ach-meta">${esc(where)}${when ? ` · unlocked ${esc(when)}` : ''}</span></span>
+      <span class="ach-state">${have[a.id] ? I.trophy : I.lock}</span></div>`;
+  };
+  const todo = Ach.LIST.filter((a) => !have[a.id]), got = Ach.LIST.filter((a) => have[a.id]);
+  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Achievements"><div class="modal-head"><h2>${I.trophy} Achievements</h2><button class="btn ghost small" data-close>✕</button></div>
+    <div class="modal-body">
+      <div class="ach-progress"><div><b>${done}</b> of ${Ach.LIST.length} unlocked</div><div class="progress"><i style="width:${(done / Ach.LIST.length) * 100}%"></i></div></div>
+      <p class="lobby-help">${Acc.me() ? 'Saved to your account.' : 'Saved in this browser. Sign in to keep them on your account.'} Achievements count in games against the bots and online, not pass &amp; play.</p>
+      ${todo.length ? `<div class="section-label">Still to do (${todo.length})</div><div class="ach-grid">${todo.map(tile).join('')}</div>` : ''}
+      ${got.length ? `<div class="section-label">Unlocked (${got.length})</div><div class="ach-grid">${got.map(tile).join('')}</div>` : ''}
+    </div></div>`;
+  modal.classList.remove('hidden');
+}
+
+// ---------------------------------------------------------------- friends
+let friendsCache = [], friendsOpen = false;
+const seenInvites = new Set();
+function refreshFriendsBadge() {
+  if (!Acc.me()) { friendsCache = []; return paintBadge(); }
+  Acc.friendsList().then((list) => { friendsCache = list || []; paintBadge(); if (friendsOpen) drawFriends(); }).catch(() => {});
+}
+function paintBadge() {
+  const n = friendsCache.filter((f) => f.state === 'incoming').length, b = $('friends-badge');
+  b.textContent = n;
+  b.classList.toggle('hidden', !n);
+}
+function openFriends(note = '') {
+  ui.lobbyOpen = false;
+  friendsOpen = true;
+  if (!Acc.me()) {
+    modal.innerHTML = `<div class="modal" role="dialog" aria-label="Friends"><div class="modal-head"><h2>${I.people} Friends</h2><button class="btn ghost small" data-close>✕</button></div>
+      <div class="modal-body"><p class="lobby-help">Sign in to add friends, see when they're online and invite them to games.</p><button class="btn primary big" id="fr-signin">Sign in</button></div></div>`;
+    modal.classList.remove('hidden');
+    $('fr-signin').addEventListener('click', () => { friendsOpen = false; openAccount(); });
+    return;
+  }
+  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Friends"><div class="modal-head"><h2>${I.people} Friends</h2><button class="btn ghost small" data-close>✕</button></div>
+    <div class="modal-body">
+      <form class="fr-add" id="fr-add"><input id="fr-name" maxlength="16" placeholder="Add a friend by username" spellcheck="false" aria-label="Username"><button class="btn primary" type="submit">Add</button></form>
+      <div class="flash ${note ? '' : 'hidden'}" id="fr-note">${esc(note)}</div>
+      <div class="fr-mode">Invites are for <select id="fr-mode" aria-label="Mode for invites">${MODES.map((m) => `<option value="${m.key}" ${m.key === ui.gameMode ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+      <div id="fr-list"><p class="lobby-wait"><span class="spinner"></span>Loading…</p></div>
+    </div></div>`;
+  modal.classList.remove('hidden');
+  $('fr-add').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('fr-name').value.trim();
+    if (!name) return;
+    Acc.addFriend(name)
+      .then((r) => { $('fr-name').value = ''; say(r === 'accepted' ? `You and ${name} are now friends.` : r === 'already' ? `You're already friends with ${name}.` : `Friend request sent to ${name}.`); refreshFriendsBadge(); })
+      .catch((x) => say(x.message, true));
+  });
+  $('fr-mode').addEventListener('change', (e) => { ui.gameMode = e.target.value; store.set('mode', ui.gameMode); });
+  drawFriends();
+  refreshFriendsBadge();
+}
+function say(text, bad) {
+  const n = $('fr-note');
+  if (!n) return;
+  n.textContent = text;
+  n.classList.toggle('err', !!bad);
+  n.classList.remove('hidden');
+}
+function drawFriends() {
+  const box = $('fr-list');
+  if (!box || !friendsOpen) return;
+  const by = (s) => friendsCache.filter((f) => f.state === s);
+  const row = (f, btns, extra = '') => `<div class="fr-row"><span class="fr-dot ${f.online ? 'on' : ''}" title="${f.online ? 'Online' : 'Offline'}"></span>
+    <span class="fr-who"><b>${esc(f.display)}</b><span class="muted">${f.rating}${extra}</span></span><span class="fr-btns">${btns}</span></div>`;
+  const rec = (f) => (f.games ? ` · you ${f.wins > f.losses ? 'lead' : f.wins < f.losses ? 'trail' : 'are tied'} ${f.wins}–${f.losses}` : '');
+  const sec = (title, items) => (items ? `<div class="section-label">${title}</div>${items}` : '');
+  const incoming = by('incoming').map((f) => row(f, `<button class="btn small primary" data-fr="accept" data-u="${esc(f.username)}">Accept</button><button class="btn small" data-fr="decline" data-u="${esc(f.username)}">Decline</button>`)).join('');
+  const friends = by('friend').map((f) => row(f, `<button class="btn small primary" data-fr="invite" data-u="${esc(f.username)}">Invite to play</button><button class="btn small ghost" data-fr="remove" data-u="${esc(f.username)}" title="Remove friend">✕</button>`, rec(f))).join('');
+  const outgoing = by('outgoing').map((f) => row(f, `<button class="btn small" data-fr="cancel" data-u="${esc(f.username)}">Cancel</button>`, ' · request sent')).join('');
+  box.innerHTML = (incoming || friends || outgoing)
+    ? sec('Friend requests', incoming) + sec(`Friends (${by('friend').filter((f) => f.online).length} online)`, friends) + sec('Waiting for an answer', outgoing)
+    : '<p class="lobby-help">No friends yet. Add someone by their username above.</p>';
+  box.querySelectorAll('[data-fr]').forEach((b) => b.addEventListener('click', () => {
+    const u = b.dataset.u, a = b.dataset.fr;
+    b.disabled = true;
+    const done = (msg) => { if (msg) say(msg); refreshFriendsBadge(); };
+    if (a === 'accept') Acc.respondFriend(u, true).then(() => done()).catch((x) => say(x.message, true));
+    if (a === 'decline') Acc.respondFriend(u, false).then(() => done()).catch((x) => say(x.message, true));
+    if (a === 'cancel') Acc.removeFriend(u).then(() => done()).catch((x) => say(x.message, true));
+    if (a === 'remove' && confirm(`Remove ${u} from your friends?`)) Acc.removeFriend(u).then(() => done()).catch((x) => say(x.message, true));
+    else if (a === 'remove') b.disabled = false;
+    if (a === 'invite') inviteFriend(u);
+  }));
+}
+/** Host a game in the chosen mode and send its code to a friend. */
+function inviteFriend(username) {
+  friendsOpen = false;
+  const mode = ui.gameMode, code = makeCode();
+  netHost(mode, code);
+  ui.lobbyOpen = true;
+  renderLobby();
+  modal.classList.remove('hidden');
+  Acc.invite(username, code, mode)
+    .then(() => { ui.flashLobby = `Invite sent to ${username}. The game starts when they join.`; if (ui.lobbyOpen) renderLobby(); })
+    .catch((x) => { ui.flashLobby = x.message; if (ui.lobbyOpen) renderLobby(); });
+}
+function showInvite(inv) {
+  if (seenInvites.has(inv.id) || ui.online) return;
+  seenInvites.add(inv.id);
+  const t = $('toast');
+  t.innerHTML = `<div class="toast-text">${I.people}<span><b>${esc(inv.from)}</b> invited you to play <b>${esc(modeInfo(inv.mode).name)}</b>.</span></div>
+    <div class="btn-row"><button class="btn primary" data-t="join">Join</button><button class="btn" data-t="no">Not now</button></div>`;
+  t.classList.remove('hidden');
+  sound('reveal');
+  t.querySelector('[data-t="join"]').onclick = () => {
+    t.classList.add('hidden');
+    Acc.inviteDone(inv.id);
+    ui.lobbyOpen = true;
+    modal.classList.remove('hidden');
+    netJoin(inv.code);
+    renderLobby();
+  };
+  t.querySelector('[data-t="no"]').onclick = () => { t.classList.add('hidden'); Acc.inviteDone(inv.id); };
+}
+// Every 20 seconds: tell the server you're online and pick up invites; refresh the friends list now and then.
+let pings = 0;
+setInterval(() => {
+  if (!Acc.me()) return;
+  Acc.ping().then((invites) => (invites || []).forEach(showInvite));
+  if (++pings % 3 === 0 || friendsOpen) refreshFriendsBadge();
+}, 20000);
+setTimeout(() => { if (Acc.me()) Acc.ping().then((invites) => (invites || []).forEach(showInvite)); }, 3000);
+modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) friendsOpen = false; }, true);
+
 // ---------------------------------------------------------------- sidebar
 $('logo-mark').innerHTML = pieceSVG('N', 'w').replace(/#ffffff/g, '#81b64c').replace(/#302e2c/g, '#1e2a14');
 $('nav-ic-play').innerHTML = pieceSVG('P', 'w');
 $('nav-ic-new').innerHTML = I.plus;
 $('nav-ic-home').innerHTML = I.home;
+$('nav-ic-ach').innerHTML = I.trophy;
+$('nav-ic-friends').innerHTML = I.people;
 $('nav-ic-online').innerHTML = I.globe;
 $('nav-ic-rules').innerHTML = I.book;
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
@@ -2369,6 +2547,8 @@ document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click
   if (n === 'new') openNewGame();
   if (n === 'online') openLobby();
   if (n === 'rules') openRules();
+  if (n === 'friends') openFriends();
+  if (n === 'achievements') openAchievements();
 }));
 function renderSound() {
   $('sound-ic').innerHTML = ui.sound ? I.soundOn : I.soundOff;
@@ -2377,7 +2557,7 @@ function renderSound() {
 $('sound-toggle').addEventListener('click', () => { ui.sound = !ui.sound; store.set('sound', ui.sound); renderSound(); if (ui.sound) sound('move'); });
 renderSound();
 $('account-btn').addEventListener('click', () => openAccount());
-Acc.onChange(() => { renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); if (homeOn()) renderHomeAccount(); });
+Acc.onChange(() => { syncAchievements(); refreshFriendsBadge(); renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); if (homeOn()) renderHomeAccount(); });
 renderAccountBtn();
 Acc.init();
 window.addEventListener('beforeunload', () => { try { if (ui.net && ui.net.peer) ui.net.peer.destroy(); } catch { /* ignore */ } });

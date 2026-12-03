@@ -655,3 +655,49 @@ a { color: inherit; }
 /* ------------------------------------------------ arrows and highlights */
 .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 8; pointer-events: none; }
 .sq .mark { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+
+/* ------------------------------------------------ friends */
+.si-ic.friends-ic { background: #8a63d2; color: #fff; }
+.si-ic.friends-ic .gi { width: 18px; height: 18px; }
+#nav-ic-home .gi { width: 22px; height: 22px; }
+.side-item { position: relative; }
+.nav-badge { position: absolute; left: 28px; top: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e02828; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.fr-add { display: flex; gap: 8px; margin-bottom: 8px; }
+.fr-add input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); background: #1f1e1b; color: var(--text); font: inherit; }
+.fr-mode { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 6px 0 4px; }
+.fr-mode select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: #1f1e1b; color: var(--text); font: inherit; }
+.fr-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.fr-dot { width: 10px; height: 10px; border-radius: 50%; background: #5d5b58; }
+.fr-dot.on { background: var(--green-hi); box-shadow: 0 0 0 3px #81b64c40; }
+.fr-who { display: flex; flex-direction: column; min-width: 0; }
+.fr-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-who .muted { font-size: 12px; }
+.fr-btns { display: flex; gap: 6px; }
+.toast { position: fixed; right: 18px; bottom: 18px; z-index: 300; width: min(360px, calc(100vw - 36px)); padding: 14px; border-radius: 10px; background: #2b2a27; border: 1px solid var(--line); box-shadow: 0 10px 30px #000a; animation: fx-pop .35s ease-out; }
+.toast-text { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; color: var(--text-2); line-height: 1.4; }
+.toast-text .gi { width: 22px; height: 22px; flex-shrink: 0; color: var(--green-hi); }
+.toast-text b { color: var(--text); }
+.side-item > .nav-badge:not(.hidden) { display: grid !important; }
+
+/* ------------------------------------------------ achievements */
+.si-ic.ach-ic { background: #c9930d; color: #fff; }
+.si-ic.ach-ic .gi { width: 18px; height: 18px; }
+.ach-progress { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; font-size: 15px; }
+.ach-progress b { font-size: 22px; color: var(--gold); }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.ach-tile { display: grid; grid-template-columns: 42px minmax(0, 1fr) 20px; gap: 10px; align-items: center; padding: 10px; border-radius: 8px; background: var(--panel-row); }
+.ach-tile:not(.got) .ach-badge { filter: grayscale(1); opacity: .45; }
+.ach-badge { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #ffe27a, #c9930d); color: #3a2a00; box-shadow: inset 0 -3px 0 #8a6408; }
+.ach-badge .gi { width: 24px; height: 24px; stroke-width: 2; }
+.ach-info { display: flex; flex-direction: column; min-width: 0; }
+.ach-info .muted { font-size: 12px; line-height: 1.35; }
+.ach-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.ach-state .gi { width: 18px; height: 18px; color: var(--muted); }
+.ach-tile.got .ach-state .gi { color: var(--gold); }
+.ach-toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 320; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.ach-pop { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; align-items: center; width: min(380px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: #2b2a27; border: 1px solid #c9930d; box-shadow: 0 10px 30px #000a; animation: ach-in .5s cubic-bezier(.3, 1.5, .5, 1); }
+.ach-pop > span:last-child { display: flex; flex-direction: column; }
+.ach-pop .muted { font-size: 12px; }
+.ach-kicker { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--gold); }
+.ach-pop.out { opacity: 0; transform: translateY(-12px); transition: opacity .5s, transform .5s; }
+@keyframes ach-in { from { opacity: 0; transform: translateY(-24px) scale(.9); } to { opacity: 1; transform: none; } }
