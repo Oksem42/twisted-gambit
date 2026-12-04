@@ -566,6 +566,7 @@ function fromGame(G, botColor) {
   if (unmoved(4, E.W, 'K')) { if (unmoved(7, E.W, 'R')) S.castle |= 1; if (unmoved(0, E.W, 'R')) S.castle |= 2; }
   if (unmoved(60, E.B, 'K')) { if (unmoved(63, E.B, 'R')) S.castle |= 4; if (unmoved(56, E.B, 'R')) S.castle |= 8; }
   if (G.twists.mines) for (const i of G.mines[botColor]) S.mines[i] = 1;
+  for (const h of G.holes || []) if (!S.b[h]) S.b[h] = 7 * bot; // Jules treats a hole like a wall it must never step into
   if (G.twists.shifter) { const f = E.findById(G, G.shifter[botColor]); if (f) S.shift = f.sq; }
   for (const x of G.captured[botColor]) if (x.owner !== botColor) {
     S.caps[TYPE[x.type]]++;
@@ -664,7 +665,7 @@ function chooseAction(G, opts = {}) {
 }
 
 // ---------------------------------------------------------------- Power Chess
-const PRIZE_CP = { snake: 700, asteroids: 220, tug: 110 }; // what winning each minigame is worth to Jules
+const PRIZE_CP = { snake: 700, asteroids: 220, tug: 110, typing: 300 }; // what winning each minigame is worth to Jules
 /** Compare the chosen move with every power Jules holds, each searched with the real rules. */
 function choosePower(G, botColor, action, ms) {
   deadline = Date.now() + Math.max(250, ms * 0.5);
@@ -672,10 +673,10 @@ function choosePower(G, botColor, action, ms) {
   try {
     if (action) bestScore = scoreAction(G, botColor, (g) => (action.type === 'swap' ? E.doSwap(g, action.a, action.b) : E.makeMove(g, action.move)), 1);
     const pass = scoreAction(G, botColor, (g) => { g.turn = E.other(botColor); }, 1);
-    for (let k = 0; k < 3; k++) {
+    for (const k of E.powerSlots(G, botColor)) {
       const opts = E.powerOptions(G, botColor, k);
       if (!opts.length) continue;
-      const id = G.powers[botColor][k].id;
+      const id = E.powerAt(G, botColor, k).id;
       if (E.POWERS[id].game) { // Jules wins most minigames, so it values the prize highly
         const sc = pass + PRIZE_CP[id] * 0.75 - 40;
         if (sc > bestScore) { bestScore = sc; best = { type: 'power', slot: k, args: {} }; }

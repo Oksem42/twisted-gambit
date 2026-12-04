@@ -58,7 +58,7 @@ function newGame(twists = {}, rng = Math.random) {
     prophecy: { w: null, b: null }, bonusPending: null, bonusNow: null, turns: { w: 0, b: 0 },
     coins: { w: 0, b: 0 }, lastSpin: null,
     powers: { w: [], b: [] }, seed: 1, walls: [], portals: { w: null, b: null }, bananas: { w: [], b: [] },
-    snaps: [], minigame: null, freePush: null,
+    snaps: [], minigame: null, freePush: null, extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
   };
   const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
   for (const c of [W, B]) {
@@ -318,6 +318,11 @@ function legalMoves(s, from, opts = {}) {
   return moves.filter((m) => {
     const t = s.board[m.to];
     if (t && t.type === 'K') return false; // kings are never captured
+    if (s.holes.length && p.type === 'K' && !opts.traitor) { // kings never walk into a hole, nor castle across one
+      if (s.holes.includes(m.to)) return false;
+      if (m.castle && s.holes.some((h) => rankOf(h) === rankOf(m.from) && (m.castle === 'K' ? fileOf(h) >= 5 && fileOf(h) <= 6 : fileOf(h) >= 1 && fileOf(h) <= 3))) return false;
+    }
+    if (s.twists.powers && !opts.traitor) { const trap = trapIntercept(s, m, me); if (trap) return !inCheck(trap.board, me); }
     return !inCheck(simulate(s.board, m), me); // never leave your own king in check
   }).map((m) => (p.type === 'P' && rankOf(m.to) === lastRank(p.owner) ? { ...m, promo: true } : m));
 }
@@ -338,7 +343,7 @@ function hasAnyMove(s, c) {
     any = !!f && legalMoves(s, f.sq, { traitor: true }).length > 0;
   }
   if (!any) any = canSwap(s, c);
-  if (!any && s.twists.powers) any = [0, 1, 2].some((k) => powerOptions(s, c, k).length > 0);
+  if (!any && s.twists.powers) any = powerSlots(s, c).some((k) => powerOptions(s, c, k).length > 0);
   if (!any && s.twists.gambler) any = Object.keys(PRICES).some((t) => s.coins[c] >= PRICES[t] && legalDrops(s, c, t).length > 0);
   s.turn = saved;
   return any;
@@ -519,11 +524,13 @@ function makeMove(s, move) {
     prophecyNote = hit ? `[prophecy] ${foe === W ? 'White' : 'Black'} predicted this move: bonus move next turn` : '[prophecy] a prophecy missed';
   }
 
-  const played = (s.twists.powers && bananaIntercept(s, legal, me)) || legal; // running over a peel stops you on it
+  const trap = s.twists.powers && !legal.traitor ? trapIntercept(s, legal, me) : null; // a peel or hole on the way stops you there
+  const played = trap ? { from: legal.from, to: trap.at } : legal;
   const { text } = applyMove(s, played, me, move.promo);
   if (legal.traitor) s.traitor[me].used = true;
   const entry = { color: me, text };
-  if (s.twists.powers) for (const n of landEffects(s, played, me)) addNote(entry, n);
+  if (trap && trap.kind === 'hole') { fallIn(s, trap.at); addNote(entry, `[hole] fell into the hole on ${sqName(trap.at)}`); s.lastMove = { from: legal.from, to: trap.at, via: trap.at, fell: true }; }
+  else if (s.twists.powers) for (const n of landEffects(s, played, me)) addNote(entry, n);
   if (spin && spin.odds < 1) addNote(entry, `[wheel] won the spin at ${pct(spin.odds)}`);
   if (isBonus) addNote(entry, '[prophecy] bonus move');
   if (prophecyNote) addNote(entry, prophecyNote);
@@ -637,12 +644,14 @@ const POWER_RECHARGE = 3;
 const POWERS = {
   snake: { name: 'Snake', game: true, desc: 'Both players play Snake at the same time. The last snake standing (or, if both last 30 seconds, the one with the most apples) gets a Snake piece, which moves like a king, a queen and a knight combined.' },
   tug: { name: 'Tug of War', game: true, desc: 'Tap as fast as you can for 5 seconds. The winner gets a free push: move one enemy piece one square.' },
+  typing: { name: 'Typing Test', game: true, desc: 'Both players type the same random sentences. The faster typist (words per minute) picks any power as an extra: it waits beside your 3 slots until you use it, and extras stack.' },
   asteroids: { name: 'Asteroid Dodge', game: true, desc: 'Dodge falling rocks. Whoever survives longest gets a double move on their next turn.' },
   rewind: { name: 'Time Rewind', desc: "Undo your last move and your opponent's reply. It's your turn again." },
-  banana: { name: 'Banana Peel', desc: 'Hide a peel on an empty square. An enemy piece (not a king) that stops on it or runs over it slips and slides on until something blocks it. Knights jump over it.' },
+  banana: { name: 'Banana Peel', desc: 'Hide a peel on an empty square. Any piece but a king that stops on it or runs over it slips and slides on until something blocks it, even your own. Knights jump over it.' },
   portals: { name: 'Portals', desc: 'Place two linked portals for 5 turns. A piece (not a king) that stops on one comes out of the other.' },
+  hole: { name: 'Hole', desc: 'Dig a hole on an empty square. Any piece that steps into it or runs across it falls in and is gone (the hole then fills up). Knights jump over it, and kings can’t walk in, but a Piston can push one in.' },
   quake: { name: 'Earthquake', desc: 'Shake a row: its pieces slide one square left or right. Kings and walls stay put.' },
-  piston: { name: 'Piston', desc: 'Shove any piece (not a king) one square. Pieces lined up behind it get shoved too.' },
+  piston: { name: 'Piston', desc: 'Shove any piece one square, with anything lined up behind it. It can even shove a king, but not into check. Shove one into a hole and that side loses.' },
   magnet: { name: 'Magnet', desc: 'Pick a square. Enemy pieces in its row and column are pulled one square toward it.' },
   tornado: { name: 'Tornado', desc: 'Spin a 3×3 area a quarter turn clockwise. It can’t include a king or wall.' },
   bowling: { name: 'Bowling Ball', desc: 'Roll a ball up a column from your side. Each piece it hits is knocked one square aside, until it reaches a king or wall.' },
@@ -650,7 +659,28 @@ const POWERS = {
   wall: { name: 'Brick Wall', desc: 'Build two walls on empty squares for 3 turns. Nothing can pass through, land on or capture them.' },
 };
 const POWER_IDS = Object.keys(POWERS);
-const PRIZE_TEXT = { snake: 'a Snake piece', tug: 'a free push', asteroids: 'a double move' };
+const PRIZE_TEXT = { snake: 'a Snake piece', tug: 'a free push', asteroids: 'a double move', typing: 'an extra power of their choice' };
+
+// Extras (the Typing Test prize): one-use powers kept beside the 3 slots. Slot 'x0' is the first extra, 'x1' the next...
+const isExtra = (slot) => typeof slot === 'string' && /^x\d+$/.test(slot);
+/** The power in a slot: 0, 1, 2 are the recharging slots, 'xN' the extras. */
+function powerAt(s, c, slot) {
+  if (isExtra(slot)) { const id = s.extras[c][Number(slot.slice(1))]; return id ? { id, wait: 0, extra: true } : null; }
+  return s.powers[c] && s.powers[c][slot];
+}
+const powerSlots = (s, c) => [0, 1, 2, ...s.extras[c].map((_, k) => `x${k}`)];
+/** A power was used: a slot starts recharging, an extra is gone. */
+function spend(s, c, slot, wait) {
+  if (isExtra(slot)) s.extras[c].splice(Number(slot.slice(1)), 1);
+  else s.powers[c][slot].wait = wait;
+}
+/** Typing Test winners choose their extra any time (any power except another Typing Test). */
+function claimExtra(s, c, id) {
+  if (!(s.extraPicks[c] > 0)) throw new Error('No extra power to choose');
+  if (!POWERS[id] || id === 'typing') throw new Error('Not a power you can pick');
+  s.extras[c].push(id);
+  s.extraPicks[c]--;
+}
 
 /** Seeded random numbers kept in the game, so both online players draw the same powers. */
 function rand(s) {
@@ -686,7 +716,7 @@ function expireEffects(s) {
   for (const c of [W, B]) if (s.portals[c] && s.ply >= s.portals[c].until) s.portals[c] = null;
 }
 
-const SNAP_KEYS = ['board', 'turn', 'ep', 'captured', 'lastMove', 'halfmove', 'check', 'walls', 'portals', 'bananas', 'bonusPending', 'bonusNow', 'stats', 'freePush', 'ply'];
+const SNAP_KEYS = ['board', 'turn', 'ep', 'captured', 'lastMove', 'halfmove', 'check', 'walls', 'portals', 'bananas', 'bonusPending', 'bonusNow', 'stats', 'freePush', 'ply', 'holes'];
 const copy = (v) => JSON.parse(JSON.stringify(v));
 /** Remember the position before each action, for Time Rewind. */
 function pushSnap(s) {
@@ -700,7 +730,7 @@ function pushSnap(s) {
 /** Rewinding must leave you something to play, even with this power then recharging. */
 function rewindLeavesMove(s, c, slot) {
   const t = { ...s, ...copy(s.snaps[0]), powers: copy(s.powers), snaps: [], minigame: null, result: null };
-  t.powers[c][slot].wait = 1;
+  if (isExtra(slot)) { t.extras = copy(s.extras); t.extras[c].splice(Number(slot.slice(1)), 1); } else t.powers[c][slot].wait = 1;
   return hasAnyMove(t, c);
 }
 const movable = (p) => !!p && p.type !== 'K' && p.type !== 'X';
@@ -708,13 +738,14 @@ const shiftPc = (b, from, to) => { b[to] = b[from]; b[from] = null; };
 const sign = (n) => (n > 0 ? 1 : n < 0 ? -1 : 0);
 
 // Each board power returns the new board, or null if it would do nothing.
+const pushable = (p) => !!p && p.type !== 'X'; // the Piston can shove kings too
 function fxPiston(b0, c, { from, to }) {
   const df = fileOf(to) - fileOf(from), dr = rankOf(to) - rankOf(from);
-  if (Math.max(Math.abs(df), Math.abs(dr)) !== 1 || !movable(b0[from])) return null;
+  if (Math.max(Math.abs(df), Math.abs(dr)) !== 1 || !pushable(b0[from])) return null;
   const chain = [];
   let f = fileOf(from), r = rankOf(from);
   while (onBoard(f, r) && b0[sq(f, r)]) {
-    if (!movable(b0[sq(f, r)])) return null;
+    if (!pushable(b0[sq(f, r)])) return null;
     chain.push(sq(f, r));
     f += df; r += dr;
   }
@@ -788,18 +819,29 @@ const range8 = (fn) => Array.from({ length: 8 }, (_, k) => fn(k));
  * No power may leave your own king in check.
  */
 function powerOptions(s, c, slot) {
-  const pw = s.powers[c] && s.powers[c][slot];
+  const pw = powerAt(s, c, slot);
   if (!s.twists.powers || !pw || pw.wait || s.result || s.minigame || s.turn !== c) return [];
   const b = s.board, out = [], id = pw.id, checked = inCheck(b, c);
   const empties = [];
   for (let i = 0; i < 64; i++) {
-    const onTrap = s.bananas.w.includes(i) || s.bananas.b.includes(i) || [W, B].some((x) => s.portals[x] && (s.portals[x].a === i || s.portals[x].b === i));
+    const onTrap = s.holes.includes(i) || s.bananas.w.includes(i) || s.bananas.b.includes(i) || [W, B].some((x) => s.portals[x] && (s.portals[x].a === i || s.portals[x].b === i));
     if (!b[i] && !onTrap) empties.push(i);
   }
   const pairs = (fn) => { for (let x = 0; x < empties.length; x++) for (let y = x + 1; y < empties.length; y++) fn(empties[x], empties[y]); };
-  const add = (args, clicks, nb) => { if (nb && !inCheck(promoted(nb), c)) out.push({ args, clicks }); };
+  const add = (args, clicks, nb) => {
+    if (!nb) return;
+    const { board: fb, kings } = withFalls(nb, s.holes);
+    if (kings.includes(c)) return; // never drop your own king in a hole
+    const pb = promoted(fb);
+    if (inCheck(pb, c)) return;
+    if (id === 'piston') { // a shoved king may not end up in check
+      const pushedKing = [W, B].find((k) => !kings.includes(k) && kingSq(fb, k) !== kingSq(b, k));
+      if (pushedKing && inCheck(pb, pushedKing)) return;
+    }
+    out.push({ args, clicks });
+  };
   switch (id) {
-    case 'snake': case 'tug': case 'asteroids':
+    case 'snake': case 'tug': case 'asteroids': case 'typing':
       if (!checked) out.push({ args: {}, clicks: [] });
       break;
     case 'rewind':
@@ -818,9 +860,12 @@ function powerOptions(s, c, slot) {
         add({ a: x, b: y }, [[x, y], [x, y]], nb);
       });
       break;
+    case 'hole':
+      if (!checked) for (const i of empties) out.push({ args: { at: i }, clicks: [[i]] });
+      break;
     case 'piston':
       for (let i = 0; i < 64; i++) {
-        if (!movable(b[i])) continue;
+        if (!pushable(b[i])) continue;
         for (const [df, dr] of KING) {
           const f = fileOf(i) + df, r = rankOf(i) + dr;
           if (onBoard(f, r)) add({ from: i, to: sq(f, r) }, [[i], [sq(f, r)]], fxPiston(b, c, { from: i, to: sq(f, r) }));
@@ -874,7 +919,7 @@ function usePower(s, slot, args = {}) {
   const key = canon(args);
   if (!powerOptions(s, me, slot).some((o) => canon(o.args) === key)) throw new Error('Power not available');
   recordStart(s);
-  const pw = s.powers[me][slot], id = pw.id;
+  const pw = powerAt(s, me, slot), id = pw.id;
   if (id === 'rewind') {
     const snap = copy(s.snaps[0]);
     for (const k of SNAP_KEYS) s[k] = snap[k];
@@ -882,17 +927,21 @@ function usePower(s, slot, args = {}) {
     s.history.push({ color: me, text: '[rewind] Time Rewind', note: 'the last two moves were undone' });
     s.snaps = [];
     s.lastSpin = null; s.lastExplosion = null; s.minigame = null;
-    pw.wait = POWER_RECHARGE; // it isn't a turn, so it starts counting from your next one
+    spend(s, me, slot, POWER_RECHARGE); // it isn't a turn, so it starts counting from your next one
     return;
   }
   pushSnap(s);
   if (s.bonusPending === me) s.bonusPending = null;
   if (s.bonusNow === me) s.bonusNow = null;
   if (s.freePush === me) s.freePush = null;
-  pw.wait = POWER_RECHARGE + 1; // ticks down once as this turn ends
+  spend(s, me, slot, POWER_RECHARGE + 1); // ticks down once as this turn ends
   if (POWERS[id].game) { s.minigame = { id, by: me, seed: Math.floor(rand(s) * 4294967296) | 0 }; return; }
   const entry = { color: me, text: `[${id}] ${POWERS[id].name}` };
-  if (BOARD_FX[id]) placeBoard(s, BOARD_FX[id](s.board, me, args));
+  if (BOARD_FX[id]) {
+    placeBoard(s, BOARD_FX[id](s.board, me, args));
+    for (const h of s.holes.slice()) if (s.board[h]) { const fell = fallIn(s, h); addNote(entry, `[hole] ${fell === 'K' ? 'a king' : 'a piece'} fell into the hole on ${sqName(h)}`); }
+  }
+  if (id === 'hole') { s.holes.push(args.at); entry.note = `on ${sqName(args.at)}`; }
   if (id === 'wall') {
     for (const i of [args.a, args.b]) {
       const w = { id: s.nextId++, owner: 'x', type: 'X', shown: 'X', moved: true };
@@ -931,6 +980,7 @@ function finishMinigame(s, scores) {
   }
   if (winner && mg.id === 'asteroids') s.bonusPending = winner;
   if (winner && mg.id === 'tug') s.freePush = winner;
+  if (winner && mg.id === 'typing') s.extraPicks[winner]++;
   entry.note = note;
   s.history.push(entry);
   s.lastMove = null; s.lastSpin = null; s.lastExplosion = null; s.ep = null;
@@ -970,6 +1020,30 @@ function freePush(s, from, to) {
   if (!hasAnyMove(s, me)) end(s, null, 'stalemate'); // the push left you nothing to play
 }
 
+// ---------------------------------------------------------------- holes
+/** The board after anything standing on a hole falls in, and which kings fell. */
+function withFalls(b0, holes) {
+  const b = b0.slice(), kings = [];
+  for (const h of holes) {
+    const p = b[h];
+    if (!p) continue;
+    if (p.type === 'K') kings.push(p.owner);
+    b[h] = null;
+  }
+  return { board: b, kings };
+}
+/** The piece on hole `h` falls in and is gone; the hole fills up. A king falling in loses the game. Returns its type. */
+function fallIn(s, h) {
+  const p = s.board[h];
+  s.holes = s.holes.filter((x) => x !== h);
+  if (!p) return null;
+  s.board[h] = null;
+  s.captured[other(p.owner)].push({ type: p.type, by: 'hole', owner: p.owner });
+  s.halfmove = 0;
+  if (p.type === 'K') end(s, other(p.owner), 'won: the king fell into a hole');
+  return p.type;
+}
+
 /** Which way a slipping piece slides: the way it was going (a knight slides along its long leg). */
 function slipDir(m) {
   let df = fileOf(m.to) - fileOf(m.from), dr = rankOf(m.to) - rankOf(m.from);
@@ -977,10 +1051,17 @@ function slipDir(m) {
   return [sign(df), sign(dr)];
 }
 /** Slide the piece on `at` one square at a time until something blocks it (or the next step would expose its king). */
-function slide(b, at, df, dr, me) {
+function slide(b, at, df, dr, me, holes = []) {
   for (;;) {
     const f = fileOf(at) + df, r = rankOf(at) + dr;
     if (!onBoard(f, r) || b[sq(f, r)]) return at;
+    if (holes.includes(sq(f, r))) { // slid into a hole: it falls in, unless losing it would expose its king
+      const t = b.slice();
+      t[at] = null;
+      if (inCheck(t, me)) return at;
+      b[at] = null;
+      return sq(f, r);
+    }
     const t = b.slice();
     t[sq(f, r)] = t[at]; t[at] = null;
     if (inCheck(t, me)) return at;
@@ -989,24 +1070,33 @@ function slide(b, at, df, dr, me) {
   }
 }
 /**
- * A piece that runs over an enemy peel on its way stops on the peel (and then slips on from there).
- * Knights (and the Snake's knight jumps) leap over it; kings and castling never slip. If slipping would leave
- * your own king in check, the peel doesn't catch you.
+ * The first trap on a move's way: a banana peel (anyone's) it runs over stops it there to slip, and a hole it runs
+ * over or lands on swallows it. Knights (and the Snake's knight jumps) leap over traps but can land in a hole;
+ * kings and castling never meet a trap. Returns { kind, at, board } (board = how it ends up), or null.
+ * A peel that would leave your king in check doesn't catch you.
  */
-function bananaIntercept(s, m, me) {
+function trapIntercept(s, m, me) {
   const p = s.board[m.from];
-  if (!p || p.type === 'K' || p.type === 'N' || m.castle || m.traitor) return null;
+  if (!p || p.type === 'K' || m.castle || m.traitor) return null;
+  const peels = [...s.bananas.w, ...s.bananas.b];
+  if (!s.holes.length && !peels.length) return null;
   const df = fileOf(m.to) - fileOf(m.from), dr = rankOf(m.to) - rankOf(m.from);
-  if (df && dr && Math.abs(df) !== Math.abs(dr)) return null; // a jump, not a run
-  const n = Math.max(Math.abs(df), Math.abs(dr)), peels = s.bananas[other(me)];
-  for (let k = 1; k < n; k++) {
-    const i = sq(fileOf(m.from) + sign(df) * k, rankOf(m.from) + sign(dr) * k);
-    if (!peels.includes(i)) continue;
-    const b = s.board.slice();
-    b[i] = p; b[m.from] = null;
-    slide(b, i, sign(df), sign(dr), me);
-    if (inCheck(promoted(b), me)) return null;
-    return { from: m.from, to: i };
+  const jump = p.type === 'N' || (df && dr && Math.abs(df) !== Math.abs(dr));
+  const n = Math.max(Math.abs(df), Math.abs(dr));
+  const path = jump ? [m.to] : Array.from({ length: n }, (_, k) => sq(fileOf(m.from) + sign(df) * (k + 1), rankOf(m.from) + sign(dr) * (k + 1)));
+  for (const i of path) {
+    if (s.holes.includes(i)) {
+      const b = s.board.slice();
+      b[m.from] = null; // it falls in; nothing is captured
+      return { kind: 'hole', at: i, board: b };
+    }
+    if (i !== m.to && peels.includes(i)) {
+      const b = s.board.slice();
+      b[i] = p; b[m.from] = null;
+      slide(b, i, sign(df), sign(dr), me, s.holes);
+      if (inCheck(promoted(b), me)) return null;
+      return { kind: 'peel', at: i, board: b };
+    }
   }
   return null;
 }
@@ -1018,14 +1108,23 @@ function landEffects(s, m, me) {
   const p = s.board[at];
   if (!p || p.type === 'K') return notes;
   const safeTo = (to) => { const b = s.board.slice(); b[to] = p; b[at] = null; return !inCheck(b, me); };
-  const peels = s.bananas[other(me)], k = peels.indexOf(at);
+  const owner = [W, B].find((c) => s.bananas[c].includes(at)); // anyone's peel, even your own
   let slipped = false;
-  if (k >= 0) {
-    peels.splice(k, 1);
+  if (owner) {
+    s.bananas[owner].splice(s.bananas[owner].indexOf(at), 1);
     slipped = true;
     const [df, dr] = slipDir(m);
-    at = slide(s.board, at, df, dr, me);
-    notes.push(at === m.to ? '[banana] slipped on a peel but was blocked' : `[banana] slipped to ${sqName(at)}`);
+    at = slide(s.board, at, df, dr, me, s.holes);
+    const whose = `${owner === W ? 'White' : 'Black'}'s peel`;
+    if (s.holes.includes(at)) {
+      s.board[at] = p; // put it on the hole so it can fall in properly
+      fallIn(s, at);
+      notes.push(`[banana] slipped on ${whose} [hole] and fell into the hole on ${sqName(at)}`);
+      s.ep = null;
+      s.lastMove = { from: m.from, to: at, via: m.to, fell: true };
+      return notes;
+    }
+    notes.push(at === m.to ? `[banana] slipped on ${whose} but was blocked` : `[banana] slipped on ${whose} to ${sqName(at)}`);
   }
   for (const c of [W, B]) {
     const pr = s.portals[c];
@@ -1102,7 +1201,7 @@ function agreeDraw(s) { end(s, null, 'agreement'); }
 globalThis.TGEngine = {
   W, B, other, FILES, sq, fileOf, rankOf, sqName, PIECE_NAME, PIECE_VALUE, PROMOTIONS, OBJECTIVES, objectiveById,
   newGame, prophecyReady, prophecyWait, PROPHECY_RECHARGE, setHiddenQueen, setTraitor, toggleMine, setMines, setShifter, MINES, findById, legalMoves, hasAnyMove, canSwap, inCheck, kingSq, makeMove, doSwap,
-  POWERS, POWER_RECHARGE, powerOptions, usePower, finishMinigame, freePushOptions, freePush,
+  POWERS, POWER_RECHARGE, powerAt, powerSlots, claimExtra, powerOptions, usePower, finishMinigame, freePushOptions, freePush,
   PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
 };
 })();

@@ -7,6 +7,7 @@ const KINDS = {
   snake: { title: 'Snake', help: 'Crash into a wall or yourself and you lose: the last snake standing wins. If both last the full 30 seconds, the most apples wins.', tickMs: 120, cap: 250 },
   asteroids: { title: 'Asteroid Dodge', help: 'Steer left and right to dodge the falling rocks. Whoever survives longest wins.', tickMs: 50, cap: 600 },
   tug: { title: 'Tug of War', help: 'Tap as fast as you can! Most taps in 5 seconds wins.', tickMs: 50, cap: 100 },
+  typing: { title: 'Typing Test', help: 'Type the passage exactly, mistakes and all fixed. The fastest typist (words per minute) wins.', tickMs: 100, cap: 600 },
 };
 // [left, right, up, down] per player when two people share the keyboard; one player can use either set.
 const KEYS = {
@@ -18,6 +19,7 @@ const BOT_RANGE = { // [min, max] of a bot's result
   snake: { v1: [45, 230], jules: [160, 250] },
   asteroids: { v1: [140, 520], jules: [360, 600] },
   tug: { v1: [20, 36], jules: [33, 47] },
+  typing: { v1: [28, 52], jules: [62, 88] }, // words per minute
 };
 
 function rng(seed) {
@@ -127,6 +129,7 @@ function shade(ctx, text) {
  * Returns { remote(color, score, done), result(text), stop() }.
  */
 function start(el, opts) {
+  if (opts.kind === 'typing') return startTyping(el, opts);
   const K = KINDS[opts.kind];
   const players = opts.players;
   const locals = players.filter((p) => p.type === 'local');
@@ -348,5 +351,169 @@ function start(el, opts) {
   };
 }
 
-globalThis.TGMini = { start, KINDS };
+// ---------------------------------------------------------------- Typing Test
+// Everyone types the same passage (two random sentences). Score = words per minute × 10, where a "word" is
+// 5 characters. Finish the passage, or stop at 60 seconds and be scored on what's typed correctly so far.
+const SENTENCES = [
+  'The knight jumped over the wall and landed right next to the queen.',
+  'Never trust a pawn that moves like it has somewhere important to be.',
+  'A banana peel on the fourth rank is worth more than a rook.',
+  'Every great player started by losing a lot of very quick games.',
+  'The king took one careful step and the whole board went quiet.',
+  'Hidden mines make the center of the board feel very dangerous.',
+  'She predicted the reply and smiled before her opponent even moved.',
+  'Castle early, keep your pieces active and watch out for traitors.',
+  'The bishop slid across the board like it was running late for school.',
+  'Two rooks on the seventh rank can win almost any endgame.',
+  'He spun the wheel, the pawn won, and nobody could believe it.',
+  'A quiet move is sometimes the loudest threat on the board.',
+  'The clock is ticking, so think fast but do not panic.',
+  'Jules never blunders, but even Jules cannot type this sentence.',
+  'Pawns cannot move backwards, which is why they think so carefully.',
+  'The magnet pulled the enemy rook one square closer to danger.',
+  'Checkmate is not the end of the game, it is the start of a rematch.',
+  'A good tornado can turn a boring position into total chaos.',
+  'The snake slithered across the board and ate three apples in a row.',
+  'Practice every day and your fingers will learn the board too.',
+];
+function startTyping(el, opts) {
+  const players = opts.players, locals = players.filter((p) => p.type === 'local');
+  const r = rng(opts.seed), pick = () => SENTENCES[Math.floor(r() * SENTENCES.length)];
+  const a = pick();
+  let b = pick();
+  for (let k = 0; k < 5 && b === a; k++) b = pick();
+  const text = `${a} ${b}`, LIMIT = 60000;
+  const st = {};
+  for (const p of players) {
+    st[p.color] = { p, score: 0, done: false, typed: 0 };
+    if (p.type === 'bot') {
+      const [lo, hi] = BOT_RANGE.typing[p.bot === 'jules' ? 'jules' : 'v1'];
+      const wpm = lo + Math.random() * (hi - lo);
+      st[p.color].wpm = wpm;
+      st[p.color].final = Math.round(wpm * 10);
+      st[p.color].needMs = (text.length / 5) / wpm * 60000;
+    }
+  }
+  const wpmOf = (chars, ms) => (ms > 0 ? (chars / 5) / (ms / 60000) : 0);
+  const fmt = (score) => `${(score / 10).toFixed(1)} WPM`;
+  let stopped = false, cd = 0, timer = 0, progTimer = 0, current = null, t0 = 0;
+  const queue = locals.slice(); // two people on one device take turns
+
+  el.innerHTML = `<div class="mg-card typing">
+      <div class="mg-title">${opts.title || 'Typing Test'}</div>
+      <div class="mg-help">${KINDS.typing.help}</div>
+      <div class="ty-who" id="ty-who"></div>
+      <div class="ty-text" id="ty-text" aria-label="Passage to type">${text}</div>
+      <input class="ty-input" id="ty-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type the passage here" disabled>
+      <div class="ty-bars">${players.map((p) => `<div class="ty-bar" data-c="${p.color}"><span class="ty-name">${p.name}</span><span class="ty-track"><i></i></span><span class="ty-wpm">–</span></div>`).join('')}</div>
+      <div class="mg-status">Get ready…</div>
+      <button type="button" class="btn small mg-leave">Leave minigame</button></div>`;
+  el.classList.remove('hidden');
+  const $ = (s) => el.querySelector(s), status = $('.mg-status'), input = $('#ty-input');
+  $('.mg-leave').addEventListener('click', () => { if (opts.onLeave) opts.onLeave(); });
+  input.addEventListener('paste', (e) => e.preventDefault());
+  input.addEventListener('drop', (e) => e.preventDefault());
+
+  const paint = () => {
+    const v = input.value;
+    let good = 0;
+    while (good < v.length && good < text.length && v[good] === text[good]) good++;
+    const bad = Math.max(0, Math.min(text.length, v.length) - good);
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    $('#ty-text').innerHTML = `<span class="ok">${esc(text.slice(0, good))}</span><span class="bad">${esc(text.slice(good, good + bad))}</span><span class="caret"></span>${esc(text.slice(good + bad))}`;
+    return good;
+  };
+  const bars = () => {
+    for (const p of players) {
+      const s = st[p.color], row = el.querySelector(`.ty-bar[data-c="${p.color}"]`);
+      if (!row) continue;
+      row.querySelector('i').style.width = `${Math.min(100, (s.typed / text.length) * 100)}%`;
+      row.querySelector('.ty-wpm').textContent = s.done || s.score ? fmt(s.score) : '–';
+      row.classList.toggle('done', s.done);
+    }
+  };
+  const finish = (c) => {
+    const s = st[c];
+    if (s.done) return;
+    s.done = true;
+    opts.onDone(c, s.score);
+  };
+  const endLocal = () => {
+    if (!current) return;
+    const c = current.color, s = st[c];
+    input.disabled = true;
+    current = null;
+    finish(c);
+    bars();
+    if (queue.length) return nextTurn();
+    for (const p of players) if (p.type === 'bot' && !st[p.color].done) { st[p.color].score = st[p.color].final; st[p.color].typed = text.length; finish(p.color); }
+    status.textContent = players.every((p) => st[p.color].done) ? 'Finished!' : 'Waiting for your opponent to finish…';
+    bars();
+  };
+  const tick = () => {
+    if (stopped) return;
+    const now = performance.now(), el2 = now - t0;
+    if (current) {
+      const s = st[current.color], good = paint();
+      s.typed = good;
+      s.score = Math.round(wpmOf(good, el2) * 10);
+      if (good >= text.length || el2 >= LIMIT) endLocal();
+      else status.textContent = `${Math.max(0, Math.ceil((LIMIT - el2) / 1000))}s left`;
+    }
+    for (const p of players) {
+      if (p.type !== 'bot' || st[p.color].done) continue;
+      const s = st[p.color], botMs = now - (s.t0 || now);
+      if (!s.t0) continue;
+      s.typed = Math.min(text.length, Math.floor(text.length * botMs / s.needMs));
+      s.score = s.typed >= text.length ? s.final : Math.round(wpmOf(s.typed, botMs) * 10);
+      if (s.typed >= text.length) finish(p.color);
+    }
+    bars();
+  };
+  function nextTurn() {
+    current = queue.shift();
+    input.value = '';
+    paint();
+    $('#ty-who').textContent = locals.length === 2 ? `${current.name}’s turn${current.color === 'w' ? ' (Black looks away!)' : ''}` : '';
+    let n = 3;
+    status.textContent = `${n}…`;
+    clearInterval(cd);
+    cd = setInterval(() => {
+      if (stopped) return clearInterval(cd);
+      n--;
+      if (n > 0) { status.textContent = `${n}…`; return; }
+      clearInterval(cd);
+      t0 = performance.now();
+      for (const p of players) if (p.type === 'bot' && !st[p.color].t0) st[p.color].t0 = t0;
+      input.disabled = false;
+      input.focus();
+      status.textContent = 'Go!';
+    }, 800);
+  }
+  if (locals.length) nextTurn(); else status.textContent = 'Watching…';
+  timer = setInterval(tick, 100);
+  if (opts.onProgress) progTimer = setInterval(() => { if (current && !input.disabled) opts.onProgress(current.color, st[current.color].score); }, 400);
+  bars();
+  paint();
+
+  return {
+    remote(color, score, done) {
+      const s = st[color];
+      if (!s || s.done) return;
+      s.score = score;
+      s.typed = done ? text.length : Math.min(text.length - 1, s.typed + 3);
+      if (done) s.done = true;
+      bars();
+    },
+    result(t) { status.innerHTML = `<b>${t}</b>`; input.disabled = true; },
+    stop() {
+      stopped = true;
+      clearInterval(cd); clearInterval(timer); clearInterval(progTimer);
+      el.classList.add('hidden');
+      el.innerHTML = '';
+    },
+  };
+}
+
+globalThis.TGMini = { start, KINDS, SENTENCES };
 })();

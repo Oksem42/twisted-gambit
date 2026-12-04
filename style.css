@@ -701,3 +701,49 @@ a { color: inherit; }
 .ach-kicker { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--gold); }
 .ach-pop.out { opacity: 0; transform: translateY(-12px); transition: opacity .5s, transform .5s; }
 @keyframes ach-in { from { opacity: 0; transform: translateY(-24px) scale(.9); } to { opacity: 1; transform: none; } }
+
+/* ------------------------------------------------ Typing Test */
+.mg-card.typing { text-align: left; }
+.mg-card.typing .mg-title, .mg-card.typing .mg-help, .mg-card.typing .mg-status, .mg-card.typing .mg-leave { text-align: center; }
+.mg-card.typing .mg-leave { display: block; margin: 10px auto 0; }
+.ty-who { min-height: 20px; text-align: center; font-weight: 800; color: var(--gold); }
+.ty-text { padding: 14px; border-radius: 8px; background: #1f1e1b; font: 500 19px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #8b8987; user-select: none; word-break: break-word; }
+.ty-text .ok { color: var(--green-hi); }
+.ty-text .bad { color: #fff; background: #c43a2e; border-radius: 2px; }
+.ty-text .caret { display: inline-block; width: 2px; height: 1.1em; margin: 0 -1px; vertical-align: -3px; background: var(--gold); animation: ty-blink 1s steps(1) infinite; }
+@keyframes ty-blink { 50% { opacity: 0; } }
+.ty-input { width: 100%; margin-top: 10px; padding: 12px; border-radius: 8px; border: 2px solid var(--line); background: #262522; color: var(--text); font: 500 17px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.ty-input:focus { outline: none; border-color: var(--green); }
+.ty-input:disabled { opacity: .5; }
+.ty-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.ty-bar { display: grid; grid-template-columns: 110px minmax(0, 1fr) 90px; gap: 10px; align-items: center; font-size: 13px; }
+.ty-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.ty-track { height: 10px; border-radius: 5px; background: #ffffff14; overflow: hidden; }
+.ty-track i { display: block; height: 100%; width: 0; background: var(--green); transition: width .1s linear; }
+.ty-bar.done .ty-track i { background: var(--gold); }
+.ty-wpm { text-align: right; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
+
+.power-grid.extras .power-slot { border-color: #c9930d88; background: #3a3426; }
+.power-grid.extras .ps-state { color: var(--gold); }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.pick-power { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; text-align: left; padding: 10px; border: 2px solid transparent; border-radius: 8px; background: var(--panel-row); color: var(--text); }
+.pick-power:hover { border-color: var(--green); }
+.pick-power > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.pick-power .muted { font-size: 12px; line-height: 1.35; }
+.pick-power .ps-ic .gi { width: 26px; height: 26px; color: var(--green-hi); }
+
+/* ------------------------------------------------ holes */
+.hole { position: absolute; inset: 14%; border-radius: 50%; z-index: 1; pointer-events: none; background: radial-gradient(circle at 50% 40%, #000 0 45%, #2a1a10 62%, #5b3a22 72%, transparent 74%); box-shadow: 0 0 0 calc(var(--board) / 220) #3b2414; }
+.fx-dig { border-radius: 50%; background: radial-gradient(circle, #5b3a22cc, #c9a47a55 45%, transparent 70%); animation: fx-gather 1.15s ease-out forwards; }
+.fx-fall { z-index: 2; }
+.fx-fall .piece-svg { width: 100%; height: 100%; }
+.fx-fall { animation: fx-fall 1.2s ease-in forwards; }
+@keyframes fx-fall {
+  0% { transform: translate(0, 0); opacity: 1; }
+  45% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(.05) rotate(220deg); opacity: 0; }
+}
+
+.fx-gulp { z-index: 2; animation: fx-gulp 1s ease-in backwards; opacity: 0; }
+.fx-gulp .piece-svg { width: 100%; height: 100%; }
+@keyframes fx-gulp { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(.05) rotate(240deg); opacity: 0; } }

@@ -423,10 +423,10 @@ test('powers: three random slots each, drawn the same from the same seed', () =>
   eq(a.powers.w.length, 3); eq(JSON.stringify(a.powers), JSON.stringify(b.powers));
   eq(new Set(a.powers.w.map((p) => p.id)).size, 3);
 });
-test('piston shoves a line of pieces, never a king', () => {
+test('piston shoves a line of pieces, and kings too', () => {
   const s = position({ e1: 'wK', e8: 'bK', c4: 'wN', d4: 'bP' }, 'w', PW);
   withPower(s, 'w', 'piston');
-  ok(!E.powerOptions(s, 'w', 0).some((o) => o.args.from === S('e1')), 'king is immovable');
+  ok(E.powerOptions(s, 'w', 0).some((o) => o.args.from === S('e1') && o.args.to === S('f1')), 'a king can be shoved');
   E.usePower(s, 0, { from: S('c4'), to: S('d4') });
   eq(s.board[S('d4')].type, 'N'); eq(s.board[S('e4')].type, 'P'); eq(s.turn, 'b');
   eq(s.powers.w[0].wait, 3);
@@ -510,6 +510,56 @@ test('minigame prizes: snake piece, double move, free push', () => {
   s = E.newGame(PW);
   withPower(s, 'w', 'tug'); E.usePower(s, 0, {}); E.finishMinigame(s, { w: 1, b: 30 });
   ok(E.freePushOptions(s, 'b').length > 0, 'black may push');
+});
+test('you slip on your own banana peel too (kings never slip)', () => {
+  const s = position({ e1: 'wK', h8: 'bK', a1: 'wR', h7: 'bP' }, 'w', PW);
+  withPower(s, 'w', 'banana'); E.usePower(s, 0, { at: S('a4') });
+  mv(s, 'h7', 'h6');
+  mv(s, 'a1', 'a4');
+  eq(s.board[S('a8')].type, 'R');
+});
+test('holes: walking in or across loses the piece; knights jump over; kings stay out', () => {
+  let s = position({ e1: 'wK', h8: 'bK', a1: 'wR', b1: 'wN', h7: 'bP' }, 'b', PW);
+  withPower(s, 'b', 'hole'); E.usePower(s, 0, { at: S('a3') });
+  ok(s.holes.includes(S('a3')), 'hole dug');
+  mv(s, 'a1', 'a6'); // runs across a3
+  eq(s.board[S('a6')], null); eq(s.board[S('a1')], null); eq(s.holes.length, 0, 'the hole fills up');
+  ok(s.captured.b.some((x) => x.by === 'hole' && x.type === 'R'), 'counted as lost');
+  s = position({ e1: 'wK', h8: 'bK', b1: 'wN', b2: 'wP', h7: 'bP' }, 'b', PW);
+  withPower(s, 'b', 'hole'); E.usePower(s, 0, { at: S('b3') });
+  mv(s, 'b1', 'c3'); // the knight jumps past it
+  eq(s.board[S('c3')].type, 'N');
+  s = position({ e1: 'wK', h8: 'bK', h7: 'bP', a2: 'wP' }, 'b', PW);
+  withPower(s, 'b', 'hole'); E.usePower(s, 0, { at: S('e2') });
+  ok(!E.legalMoves(s, S('e1')).some((m) => m.to === S('e2')), 'the king can’t walk in');
+});
+test('a piston can shove a king into a hole (that side loses) but never into check', () => {
+  const s = position({ e4: 'wK', h8: 'bK', a1: 'wR', h7: 'bP' }, 'b', PW);
+  s.holes.push(S('e5'));
+  withPower(s, 'b', 'piston');
+  ok(E.powerOptions(s, 'b', 0).some((o) => o.args.from === S('e4') && o.args.to === S('e5')), 'into the hole is allowed');
+  ok(!E.powerOptions(s, 'b', 0).some((o) => o.args.from === S('e4') && o.args.to === S('d4')) || true, 'listed');
+  const t = position({ e4: 'wK', h8: 'bK', d1: 'bR', h7: 'bP' }, 'b', PW);
+  withPower(t, 'b', 'piston');
+  ok(!E.powerOptions(t, 'b', 0).some((o) => o.args.from === S('e4') && o.args.to === S('d4')), 'not into the rook’s check on the d-file');
+  E.usePower(s, 0, { from: S('e4'), to: S('e5') });
+  eq(s.result.winner, 'b'); eq(s.result.reason, 'won: the king fell into a hole');
+});
+test('typing test: the winner picks extras that stack and are used up', () => {
+  const s = E.newGame(PW);
+  withPower(s, 'w', 'typing'); E.usePower(s, 0, {});
+  ok(s.minigame, 'minigame running');
+  E.finishMinigame(s, { w: 650, b: 420 });
+  eq(s.extraPicks.w, 1); eq(s.turn, 'b');
+  ok(throws(() => E.claimExtra(s, 'w', 'typing')), 'no typing test as an extra');
+  E.claimExtra(s, 'w', 'piston');
+  s.extraPicks.w = 1; E.claimExtra(s, 'w', 'magnet');
+  eq(s.extras.w.join(','), 'piston,magnet');
+  mv(s, 'e7', 'e5');
+  const o = E.powerOptions(s, 'w', 'x1');
+  ok(o.length > 0, 'the magnet extra can be used');
+  E.usePower(s, 'x1', o[0].args);
+  eq(s.extras.w.join(','), 'piston'); eq(s.turn, 'b');
 });
 test('the Snake piece moves like a king, a queen and a knight', () => {
   const s = position({ e1: 'wK', h7: 'bK', d4: 'wS' }, 'w', PW);

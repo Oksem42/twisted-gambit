@@ -29,7 +29,7 @@ const LIST = [
   { id: 'big_spender', mode: 'gambler', name: 'Big Spender', icon: 'coin', desc: 'Buy a queen from the shop.',
     live: (c) => mine(c.G, c.me).some((h) => /^Q@/.test(h.text)) },
   { id: 'slippery', mode: 'powers', name: 'Slippery', icon: 'pw_banana', desc: 'An enemy piece slips on one of your banana peels.',
-    live: (c) => c.G.history.some((h) => h.color === other(c.me) && (h.note || '').includes('[banana] slipped')) },
+    live: (c) => c.G.history.some((h) => h.color === other(c.me) && (h.note || '').includes(`slipped on ${COLOR[c.me]}'s peel`)) },
   { id: 'speedrun', name: 'Speedrun', icon: 'bolt', desc: 'Win by checkmate in 15 moves or fewer.', rare: true,
     end: (c) => c.won && c.mate && mine(c.G, c.me).length <= 15 },
   { id: 'photo_finish', name: 'Photo Finish', icon: 'clock', desc: 'Win with less than 5 seconds left on your clock.', rare: true,

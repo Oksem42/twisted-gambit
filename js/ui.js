@@ -423,6 +423,7 @@ function applyRemote(a) {
       case 'mgScore':
         if (ui.mg && !ui.mg.closing) { ui.mg.scores[a.color] = a.score; ui.mg.handle.remote(a.color, a.score, true); finishMinigameUI(); }
         return;
+      case 'claimExtra': E.claimExtra(G, a.color, a.id); break;
       case 'mgProg': if (ui.mg && !ui.mg.closing) ui.mg.handle.remote(a.color, a.score, false); return;
       case 'buy':
         if (a.t != null) ui.clock[G.turn] = Math.min(TIME_CONTROL, a.t);
@@ -531,6 +532,7 @@ function renderBoard() {
       if (G.twists.powers && ui.phase !== 'menu') {
         for (const c of [W, B]) { const pr = G.portals[c]; if (pr && (pr.a === i || pr.b === i)) inner += `<span class="portal ${c}" title="${COLOR[c]}'s portal"></span>`; }
         if ((isOmni() ? [W, B] : [ui.viewer]).some((c) => G.bananas[c].includes(i))) inner += `<span class="banana" title="Banana peel">${I.pw_banana}</span>`;
+        if (G.holes.includes(i)) inner += '<span class="hole" title="Hole: pieces that walk in fall and are lost"></span>';
       }
       if (ui.phase !== 'menu' && G.lastExplosion === i) inner += `<span class="boom">${I.boom}</span>`;
       html += `<div class="${cls.join(' ')}" data-sq="${i}">${inner}</div>`;
@@ -569,7 +571,7 @@ function publicChips(c) {
     const id = G.shifter[c];
     return `<span class="chip ${id != null && !E.findById(G, id) ? 'spent' : ''}" title="Shapeshifter">${I.shifter} shapeshifter</span>`;
   }
-  if (t.powers) return `<span class="chip" title="Powers ready to use">${I.bolt} ${G.powers[c].filter((p) => !p.wait).length}/3 ready</span>`;
+  if (t.powers) return `<span class="chip" title="Powers ready to use">${I.bolt} ${G.powers[c].filter((p) => !p.wait).length}/3 ready${G.extras[c].length ? ` +${G.extras[c].length} extra` : ''}</span>`;
   if (t.gambler) return `<span class="chip coin-chip" title="Coins">${I.coin} ${G.coins[c]}</span>`;
   return '';
 }
@@ -687,6 +689,13 @@ function boardDiff(before, after) {
 /** After a move: a banana slip or a portal warp gets its own effect (and a slide, even for a dragged piece). */
 function moveFx(m, dropped) {
   const last = G.history[G.history.length - 1], note = (last && last.note) || '';
+  if (G.lastMove && G.lastMove.fell) { // it walked (or slid) into a hole: draw it falling in
+    const lost = [...G.captured.w, ...G.captured.b].filter((x) => x.by === 'hole').pop();
+    ui.fx = { kind: 'fall', from: dropped ? m.to : m.from, at: G.lastMove.to, piece: lost ? pieceSVG(lost.type, lost.owner) : '' };
+    ui.anim = null;
+    ui.fxUntil = performance.now() + 1300;
+    return;
+  }
   if (!G.lastMove || (G.lastMove.to === m.to && G.lastMove.via == null)) return;
   const warp = note.includes('[portals]'), slip = note.includes('[banana]'), via = G.lastMove.via != null ? G.lastMove.via : m.to;
   ui.anim = [{ from: dropped ? m.to : m.from, via, to: G.lastMove.to, dur: warp ? 1300 : 1100, style: warp ? 'warp' : 'slip', ease: 'ease-out' }];
@@ -701,7 +710,7 @@ const FX_TIME = {
   bowling: [350, 300, 'ease-out'],
   blower: [750, 700, 'cubic-bezier(.5,0,.9,.6)'],
   quake: [650, 520, 'ease-out', 'bounce'],
-  wall: [650, 0], portals: [750, 0], banana: [0, 0],
+  wall: [650, 0], portals: [750, 0], banana: [0, 0], hole: [600, 0],
   rewind: [800, 750, 'ease-in-out'],
   prize: [300, 450],
 };
@@ -753,6 +762,10 @@ function runFx() {
     if (el) { el.style.animationDelay = `${fx.build || 0}ms`; el.classList.add('pop'); }
   }
   const a = fx.args || {};
+  for (const g of fx.gulps || []) { // something was shoved into a hole: it drops in once the pieces have moved
+    const el = fxBox('fx-gulp', [g.at], g.piece, 2600);
+    if (el) el.style.animationDelay = `${(fx.build || 0) + 250}ms`;
+  }
   switch (fx.kind) {
     case 'piston': {
       const s = sqBox(a.from), t = sqBox(a.to);
@@ -803,6 +816,14 @@ function runFx() {
     case 'slip':
       fxBox('fx-slip', [fx.at], I.pw_banana, 1200);
       break;
+    case 'hole':
+      fxBox('fx-dig', [a.at], '', 1200);
+      break;
+    case 'fall': {
+      const s = sqBox(fx.from), t = sqBox(fx.at);
+      if (s && t && fx.piece) fxBox('fx-fall', [fx.from], fx.piece, 1300, { '--dx': `${t.x - s.x}px`, '--dy': `${t.y - s.y}px` });
+      break;
+    }
     case 'warp':
       fxBox('fx-warp', [fx.a], '', 1000);
       fxBox('fx-warp late', [fx.b], '', 1500);
@@ -932,9 +953,10 @@ const POWER_HINT = {
   wall: ['Click an empty square for the first wall.', 'Click a second empty square.'],
   portals: ['Click an empty square for the first portal.', 'Click a second empty square for the other end.'],
   banana: ['Click an empty square to hide the peel.'],
+  hole: ['Click an empty square to dig the hole.'],
   freepush: ['Click an enemy piece to push.', 'Click the empty square to push it to.'],
 };
-const PRIZE_NAME = { snake: 'the Snake piece', tug: 'a free push', asteroids: 'a double move' };
+const PRIZE_NAME = { snake: 'the Snake piece', tug: 'a free push', asteroids: 'a double move', typing: 'an extra power of their choice' };
 
 function powersCard() {
   if (!G.twists.powers || ui.phase !== 'play') return '';
@@ -948,8 +970,33 @@ function powersCard() {
       <span class="ps-state">${ready ? (P.game ? 'Minigame' : 'Ready') : `${Math.min(pw.wait, E.POWER_RECHARGE)} turn${Math.min(pw.wait, E.POWER_RECHARGE) === 1 ? '' : 's'}`}</span></button>`;
   }).join('');
   const push = act && E.freePushOptions(G, c).length && ui.tool !== 'freepush' ? `<button class="btn primary" data-act="freepush">${I.pw_tug} Use your free push</button>` : '';
-  return `<div class="card powers"><h3>${I.bolt} Powers</h3><div class="power-grid">${slots}</div>${push}
+  // Extras from Typing Test wins: one-use, never recharge, and they stack.
+  const extras = G.extras[c].map((id, k) => {
+    const P = E.POWERS[id], slot = `x${k}`, usable = act && E.powerOptions(G, c, slot).length > 0;
+    const on = ui.tool === 'power' && ui.power && ui.power.slot === slot;
+    return `<button class="power-slot extra ${on ? 'on' : ''}" data-act="power" data-slot="${slot}" ${usable ? '' : 'disabled'} title="${esc(`Extra: ${P.desc} Used up once you use it.`)}">
+      <span class="ps-ic">${I['pw_' + id]}</span><span class="ps-name">${P.name}</span><span class="ps-state">Extra</span></button>`;
+  }).join('');
+  const picks = G.extraPicks[c] > 0 && !ui.mg ? `<button class="btn primary" data-act="pick-extra">${I.trophy} Choose your extra power${G.extraPicks[c] > 1 ? ` (${G.extraPicks[c]})` : ''}</button>` : '';
+  return `<div class="card powers"><h3>${I.bolt} Powers</h3><div class="power-grid">${slots}</div>${extras ? `<div class="power-grid extras">${extras}</div>` : ''}${picks}${push}
     <p class="shop-help">Using a power takes your turn. A used power recharges for ${E.POWER_RECHARGE} turns, then comes back as a new random one. Hover a power to read what it does.</p></div>`;
+}
+/** Typing Test prize: choose any power (except Typing Test) to keep as an extra. */
+function openExtraPicker() {
+  const c = ui.viewer;
+  if (!(G.extraPicks[c] > 0)) return;
+  const ids = Object.keys(E.POWERS).filter((id) => id !== 'typing');
+  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Choose an extra power"><div class="modal-head"><h2>${I.trophy} Choose your extra power</h2><button class="btn ghost small" data-close>✕</button></div>
+    <div class="modal-body"><p class="lobby-help">It waits beside your 3 slots until you use it. Using it takes your turn, like any power, and then it's gone.</p>
+      <div class="pick-grid">${ids.map((id) => `<button class="pick-power" data-pick="${id}"><span class="ps-ic">${I['pw_' + id]}</span><span><b>${esc(E.POWERS[id].name)}</b><span class="muted">${esc(E.POWERS[id].desc)}</span></span></button>`).join('')}</div></div></div>`;
+  modal.classList.remove('hidden');
+  modal.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+    try { E.claimExtra(G, c, b.dataset.pick); } catch (e) { ui.flash = e.message; }
+    sendAct({ kind: 'claimExtra', color: c, id: b.dataset.pick });
+    sound('reveal');
+    closeModal();
+    render();
+  }));
 }
 function powerMatches() {
   const { opts, picks } = ui.power;
@@ -975,15 +1022,19 @@ function doPower(slot, args) {
 }
 /** Use a power, remembering what the board looked like so the change can be animated. */
 function runPower(slot, args) {
-  const by = G.turn, kind = G.powers[by][slot].id, before = G.board.slice();
+  const by = G.turn, kind = E.powerAt(G, by, slot).id, before = G.board.slice(), holes = G.holes.slice();
   E.usePower(G, slot, args);
-  return { kind, args, by, before };
+  return { kind, args, by, before, holes };
 }
 function afterPower(fx) {
   sound(fx && fx.kind === 'quake' ? 'boom' : 'reveal');
   ui.tool = null; ui.power = null; ui.fresh = null; ui.anim = null; ui.flash = '';
   if (G.minigame) return startMinigameUI();
-  if (fx) { const d = boardDiff(fx.before, G.board); stageFx(fx, d.slides, d.born); }
+  if (fx) {
+    const d = boardDiff(fx.before, G.board);
+    stageFx(fx, d.slides, d.born);
+    ui.fx.gulps = (fx.holes || []).filter((h) => !G.holes.includes(h)).map((h) => { const lost = [...G.captured.w, ...G.captured.b].filter((x) => x.by === 'hole').pop(); return { at: h, piece: lost ? pieceSVG(lost.type, lost.owner) : '' }; });
+  }
   afterAction();
 }
 function doFreePush(args) {
@@ -1088,7 +1139,7 @@ function playCard() {
   }
   let actions = '';
   if ((ui.tool === 'power' || ui.tool === 'freepush') && ui.power) {
-    const id = ui.tool === 'freepush' ? 'freepush' : G.powers[c][ui.power.slot].id;
+    const id = ui.tool === 'freepush' ? 'freepush' : E.powerAt(G, c, ui.power.slot).id;
     const steps = POWER_HINT[id], step = steps[Math.min(ui.power.picks.length, steps.length - 1)];
     hint = id === 'freepush' ? `${I.pw_tug} <b>Free push.</b> ${step}` : `${I['pw_' + id]} <b>${E.POWERS[id].name}:</b> ${E.POWERS[id].desc}<br>${step}`;
     actions = '<button class="btn" data-act="cancel">Cancel</button>';
@@ -1143,7 +1194,7 @@ function moveText(e) {
   return iconize(esc(e.text).replace(/^(\[traitor\] )?([KQRBN])/, (_, tr, l) => `${tr || ''}${pieceSVG(l, 'w').replace('class="piece-svg"', 'class="piece-svg fig"')}`));
 }
 /** The engine writes [traitor], [boom] etc. in the move history; show them as icons. */
-const iconize = (text) => text.replace(/\[(traitor|boom|swap|prophecy|wheel|coin|snake|tug|asteroids|rewind|banana|portals|quake|piston|magnet|tornado|bowling|blower|wall)\]/g, (_, k) => I[k] || I['pw_' + k]);
+const iconize = (text) => text.replace(/\[(traitor|boom|swap|prophecy|wheel|coin|snake|tug|asteroids|typing|hole|rewind|banana|portals|quake|piston|magnet|tornado|bowling|blower|wall)\]/g, (_, k) => I[k] || I['pw_' + k]);
 
 function movesHTML() {
   const h = G.history;
@@ -1385,6 +1436,10 @@ function botTurn() {
   clearTimeout(botTimer);
   if (!ui.bot || ui.phase !== 'play' || G.result || G.turn !== ui.bot.color) return;
   const game = G;
+  while (G.twists.powers && G.extraPicks[ui.bot.color] > 0) { // Typing Test prize: Jules goes for the Snake, Bot v1 picks anything
+    const ids = Object.keys(E.POWERS).filter((id) => id !== 'typing');
+    E.claimExtra(G, ui.bot.color, ui.bot.id === 'jules' ? 'snake' : ids[Math.floor(Math.random() * ids.length)]);
+  }
   if (G.twists.powers && E.freePushOptions(G, ui.bot.color).length) { // the Tug of War prize comes first
     const opts = E.freePushOptions(G, ui.bot.color);
     const o = ui.bot.id === 'jules' ? Jules.pickPush(G) : opts[Math.floor(Math.random() * opts.length)].args;
@@ -1942,12 +1997,13 @@ panel.addEventListener('click', (e) => {
   switch (act) {
     case 'power': {
       if (!canAct()) return;
-      const k = +btn.dataset.slot, opts = E.powerOptions(G, c, k);
+      const k = /^x/.test(btn.dataset.slot) ? btn.dataset.slot : +btn.dataset.slot, opts = E.powerOptions(G, c, k);
       if (!opts.length) return;
       if (!opts[0].clicks.length) return doPower(k, opts[0].args); // minigames and Time Rewind start at once
       ui.tool = 'power'; ui.power = { slot: k, picks: [], opts }; ui.selected = null; ui.moves = [];
       return render();
     }
+    case 'pick-extra': return openExtraPicker();
     case 'freepush':
       if (!canAct()) return;
       ui.tool = 'freepush'; ui.power = { slot: null, picks: [], opts: E.freePushOptions(G, c) }; ui.selected = null; ui.moves = [];
@@ -2207,6 +2263,8 @@ function openRules() {
         <li><b>Gambler's Gambit:</b> your chance to win a capture is your piece's value divided by both pieces' values (pawn 1, knight 3, bishop 3, rook 5, queen 9). If you win, you capture normally. If you lose, your attacker is removed and the defender stays. Only a king always wins. If losing a spin leaves your king in check, you move again right away, and if you can't escape it's checkmate.</li>
         <li><b>Banana Peel:</b> a piece that stops on or runs over an enemy peel slips: it stops on the peel and slides on in the same direction until something blocks it (a capture it was heading for doesn't happen). Knights jump over peels, and kings never slip.</li>
         <li><b>"Regular chess":</b> you always hold 3 powers (hover one to read it). Using a power takes your turn, except Time Rewind, which undoes your last move and your opponent's reply so you can move again. A used power recharges for 3 of your turns, then comes back as a new random power. No power can leave your own king in check, and kings are never pushed, pulled, spun, slipped or warped.</li>
+        <li><b>Hole:</b> dig a hole that both players can see. A piece that steps into it or runs across it falls in and is gone, and the hole fills up. Knights jump over holes, and kings can't walk in, but a Piston can push a king in, and that side loses. Banana peels catch everyone, even their owner's pieces (kings never slip).</li>
+        <li><b>Typing Test:</b> both players type the same random passage. The faster typist (words per minute) chooses any power as an <b>extra</b>: it sits beside your 3 slots until you use it, it doesn't recharge, and extras stack. In pass &amp; play, White types first, then Black.</li>
         <li><b>Minigames:</b> Snake, Asteroid Dodge and Tug of War pop up for both players at once, and the clocks pause. In Snake, crashing loses: the last snake standing wins, and if both last the full 30 seconds, the most apples wins. Snake's prize is a Snake piece that moves like a king, a queen and a knight combined. Asteroid Dodge's prize is two moves in a row next turn. Tug of War's prize is a free push: on your turn, push one enemy piece one square before you move. In pass &amp; play, White uses W A S D (or A to tap) and Black uses the arrow keys (or L to tap).</li>
         <li><b>Coins and shop:</b> earn 1 coin per move, plus the defeated piece's value when you win a spin, and 2 coins when your attacker loses one. Pawn 3, knight 8, bishop 8, rook 12, queen 20. Buying uses your turn. Bought pieces go on an empty square in your half (pawns not on your back rank), can block a check, and can't give check when placed.</li>
         <li><b>Secret Swap:</b> takes your turn and can't be used while you're in check. The move list shows that a swap happened, but not which pieces. A swapped piece is revealed when it makes a move its disguise couldn't.</li>

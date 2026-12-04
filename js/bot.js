@@ -46,7 +46,7 @@ function chooseAction(s, rng = Math.random) {
     }
   }
   if (s.twists.powers) {
-    const ready = [0, 1, 2].filter((k) => E.powerOptions(s, me, k).length > 0);
+    const ready = E.powerSlots(s, me).filter((k) => E.powerOptions(s, me, k).length > 0);
     if (ready.length && (rng() < 0.25 || !options.length)) {
       const k = pick(ready, rng);
       return { type: 'power', slot: k, args: pick(E.powerOptions(s, me, k), rng).args };

@@ -39,6 +39,8 @@ const PATHS = {
   pw_tornado: '<path d="M3 5h18M5 9h14M7.5 13h10M9.5 17h6M11.5 21h2"/>',
   pw_bowling: '<circle cx="12" cy="12" r="9"/><circle cx="9.5" cy="8.5" r="1.1"/><circle cx="13.5" cy="8" r="1.1"/><circle cx="12" cy="11.5" r="1.1"/>',
   pw_blower: '<path d="M3 8h10.5a3 3 0 1 0-3-3"/><path d="M3 12.5h15.5a3 3 0 1 1-3 3"/><path d="M3 17h7"/>',
+  pw_typing: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
+  pw_hole: '<ellipse cx="12" cy="14" rx="9" ry="4.5"/><path d="M6 13.5c1.5 1.5 10.5 1.5 12 0"/><path d="M12 3v5M9.5 6 12 8.5 14.5 6"/>',
   pw_wall: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 9.7h18M3 14.3h18M9 5v4.7M15 5v4.7M6 9.7v4.6M12 9.7v4.6M18 9.7v4.6M9 14.3V19M15 14.3V19"/>',
   coin: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="6"/><path d="M12 9v6"/>',
   shop: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 20v-5h4v5"/>',
