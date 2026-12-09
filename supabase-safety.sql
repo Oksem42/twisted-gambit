@@ -1,4 +1,4 @@
--- Gerasimos Gambit: rating floor, anti-farming, blocking and reporting. Run after supabase-elo.sql.
+-- Gerasimos Gambit: rating floor, blocking and reporting. Run after supabase-elo.sql.
 -- Paste into Supabase: SQL Editor > New query > Run. Safe to run again.
 
 -- ---------------------------------------------------------------- rating floor: nobody drops below 100
@@ -17,10 +17,10 @@ begin
 end $$;
 revoke all on function public.gg_apply(uuid, uuid, text, numeric) from public, anon, authenticated;
 
--- ---------------------------------------------------------------- anti-farming: 3 rated games a day per pair of players
+-- ---------------------------------------------------------------- rated results (every rated game counts)
 create or replace function public.gg_report(p_gid text, p_mode text, p_color text, p_outcome text, p_opponent uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me uuid := auth.uid(); o public.gg_reports; g public.gg_games; score numeric; d int; white uuid; black uuid; today int;
+declare me uuid := auth.uid(); o public.gg_reports; g public.gg_games; score numeric; d int; white uuid; black uuid;
 begin
   if me is null then raise exception 'not signed in'; end if;
   if p_opponent is null or p_opponent = me then raise exception 'bad opponent'; end if;
@@ -38,16 +38,6 @@ begin
      or not ((p_outcome = 'win' and o.outcome = 'loss') or (p_outcome = 'loss' and o.outcome = 'win') or (p_outcome = 'draw' and o.outcome = 'draw')) then
     insert into public.gg_games (gid, mode, white, black, result) values (p_gid, p_mode, white, black, 'disputed') returning * into g;
     return to_jsonb(g);
-  end if;
-  select count(*) into today from public.gg_games
-    where rated and created_at > now() - interval '24 hours'
-      and ((gg_games.white = me and gg_games.black = p_opponent) or (gg_games.white = p_opponent and gg_games.black = me));
-  if today >= 3 then -- the same two players: only their first 3 games in 24 hours change ratings
-    insert into public.gg_games (gid, mode, white, black, result, rated)
-      values (p_gid, p_mode, white, black,
-              case when p_outcome = 'draw' then 'draw' when (p_outcome = 'win') = (p_color = 'w') then 'w' else 'b' end, false)
-      returning * into g;
-    return to_jsonb(g) || jsonb_build_object('limit', true);
   end if;
   score := case p_outcome when 'win' then 1 when 'draw' then 0.5 else 0 end;
   d := public.gg_apply(me, p_opponent, p_mode, score);

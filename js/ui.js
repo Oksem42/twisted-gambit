@@ -1640,7 +1640,6 @@ function reportResult() {
     if (G !== game) return true;
     if (!g || g.pending) return false;
     if (g.result === 'disputed') ui.rated = { text: 'The two results didn’t match, so this game wasn’t rated.' };
-    else if (!g.rated) ui.rated = { text: `Unrated: only your first 3 games a day against ${ui.names[other(color)] || 'the same player'} count toward ratings.` };
     else {
       const d = color === W ? g.white_delta : g.black_delta, mode = ui.gameMode;
       const say = (now) => { ui.rated = { cls: d > 0 ? 'up' : d < 0 ? 'down' : '', html: `Rated: <b>${d >= 0 ? '+' : ''}${d}</b>${now != null ? `, your ${esc(modeInfo(mode).name)} rating is now <b>${now}</b>` : ''}.` }; ui.rate[color] = now; };
@@ -2417,7 +2416,7 @@ function openRules() {
         <li><b>Clock:</b> each player has 10 minutes for the whole game, counting down on their turn. Run out and you lose, unless your opponent only has a king (or a king and one bishop or knight), which is a draw.</li>
         <li><b>Game review:</b> after a game, press <b>Review game</b> to step through every position with all secrets revealed (arrow keys work too), and <b>Find my biggest mistake</b> to have Jules show the move it would have played instead.</li>
         <li><b>Reconnecting:</b> if your connection drops in an online game, the game pauses and reconnects for up to 2 minutes. Closed the page? Open the game again within 10 minutes and press <b>Rejoin</b>.</li>
-        <li><b>Ratings:</b> nobody drops below 100, and only the first 3 games a day between the same two players count toward ratings. You can block or report a player from the result screen or your friends list.</li>
+        <li><b>Ratings:</b> nobody drops below 100. You can block or report a player from the result screen or your friends list.</li>
         <li><b>Arrows:</b> right-click and drag (on a phone, press and hold a square, then drag) to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
         <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. Pawns auto-promote to a queen. Right-click, or click an empty square, to cancel.</li>
         <li><b>Pass &amp; play:</b> a privacy screen hides the board between turns so the next player can take the device.</li>

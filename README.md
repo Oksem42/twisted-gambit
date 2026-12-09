@@ -55,7 +55,7 @@ Players can sign in with a **username and password** (sidebar, bottom). Online g
 One-time setup in the Supabase project (the same one used for online play):
 
 1. **SQL Editor → New query**: paste all of `supabase-accounts.sql` and click **Run**. (Safe to run again.)
-   Then run `supabase-elo.sql` and `supabase-safety.sql` too (rating rules, the rating floor, the daily limit per pair of players, blocking and reporting). Reports appear in **Table Editor → gg_player_reports**.
+   Then run `supabase-elo.sql` and `supabase-safety.sql` too (rating rules, the rating floor, blocking and reporting). Reports appear in **Table Editor → gg_player_reports**.
 2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email", then **Save**. Accounts use made-up addresses like `name@players.gerasimos-gambit.com`, which are never emailed.
 
 3. **Friends and achievements:** also run all of `supabase-social.sql` the same way (after `supabase-accounts.sql`).
