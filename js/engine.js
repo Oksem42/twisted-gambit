@@ -1202,6 +1202,6 @@ globalThis.TGEngine = {
   W, B, other, FILES, sq, fileOf, rankOf, sqName, PIECE_NAME, PIECE_VALUE, PROMOTIONS, OBJECTIVES, objectiveById,
   newGame, prophecyReady, prophecyWait, PROPHECY_RECHARGE, setHiddenQueen, setTraitor, toggleMine, setMines, setShifter, MINES, findById, legalMoves, hasAnyMove, canSwap, inCheck, kingSq, makeMove, doSwap,
   POWERS, POWER_RECHARGE, powerAt, powerSlots, claimExtra, powerOptions, usePower, finishMinigame, freePushOptions, freePush,
-  PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
+  attackers, PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
 };
 })();

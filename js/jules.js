@@ -728,7 +728,7 @@ function acceptsDraw(G) {
 }
 
 /** Game review: Jules's best move in this position, and how the move actually played compares (side to move's view). */
-function reviewMove(G, move, ms = 220) {
+function reviewMove(G, move, ms = 220, wantSecond = false) {
   const color = G.turn, S = fromGame(G, color), keys = legalKeys(G), all = [];
   gen(S, all, false);
   const roots = all.filter((m) => keys.has(m & 4095) && (!mPromo(m) || mPromo(m) === 5));
@@ -739,7 +739,9 @@ function reviewMove(G, move, ms = 220) {
   let played = r.score;
   const same = mFrom(r.move) === move.from && mTo(r.move) === move.to;
   if (!same) { try { played = scoreAction(G, color, (g) => E.makeMove(g, move), Math.max(1, r.depth - 1)); } catch (e) { if (e !== STOP) throw e; } }
-  return { best: toGameMove(r.move), bestScore: r.score, playedScore: played, same };
+  let secondScore = null; // how good the next-best move was (a move is "great" when everything else is clearly worse)
+  if (wantSecond && roots.length > 1) { const r2 = rootSearch(S, roots.filter((m) => m !== r.move), Math.max(60, ms / 2)); if (r2.move !== null) secondScore = r2.score; }
+  return { best: toGameMove(r.move), bestScore: r.score, playedScore: played, same, secondScore };
 }
 
 globalThis.TGJules = { NAME: 'Jules', setup, chooseAction, acceptsDraw, pickPush, reviewMove, _internal: { fromGame, gen, play, unmake, evaluate, legalKeys, rootSearch } };

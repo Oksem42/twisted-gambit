@@ -624,6 +624,8 @@ function renderBoard() {
       if (col === 0) inner += `<span class="coord rank">${r + 1}</span>`;
       if (row === 7) inner += `<span class="coord file">${E.FILES[f]}</span>`;
       if (real && real.type === 'K' && G.check === real.owner && ui.phase !== 'menu') cls.push('incheck');
+      const rev = ui.review && ui.analysis && ui.analysis.byFrame[ui.review.k];
+      if (rev && G.lastMove && G.lastMove.to === i) inner += clsBadge(rev.cls, 'on-board');
       const mark = ui.marks.find((x) => x.sq === i);
       if (mark) inner += `<span class="mark" style="background:${ANNOT[mark.color].square}"></span>`;
       if (p) inner += pieceHTML(p, ui.fresh === i ? 'fresh' : '');
@@ -1311,8 +1313,10 @@ const iconize = (text) => text.replace(/\[(traitor|boom|swap|prophecy|wheel|coin
 function movesHTML() {
   const h = G.history;
   if (!h.length) return '<div class="moves"><div class="moves-title">Moves</div><div class="empty">No moves yet.</div></div>';
+  const rated = {};
+  if (ui.review && ui.analysis) for (const [k, x] of Object.entries(ui.analysis.byFrame)) rated[x.hIdx] = { ...x, k: +k };
   const cell = (e, idx) => (e
-    ? `<span class="m ${idx === h.length - 1 ? 'last' : ''} ${e.caught ? 'caught' : ''}"><span class="t">${moveText(e)}</span>${e.note ? `<span class="note">${iconize(esc(e.note))}</span>` : ''}</span>`
+    ? `<span class="m ${idx === h.length - 1 ? 'last' : ''} ${e.caught ? 'caught' : ''}" ${rated[idx] ? `data-frame="${rated[idx].k}"` : ''}>${rated[idx] ? clsBadge(rated[idx].cls) : ''}<span class="t">${moveText(e)}</span>${e.note ? `<span class="note">${iconize(esc(e.note))}</span>` : ''}</span>`
     : '<span></span>');
   const pairs = [];
   h.forEach((e, i) => {
@@ -1598,7 +1602,7 @@ function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
-  ui.frames = []; ui.review = null;
+  ui.frames = []; ui.review = null; ui.analysis = null;
   ui.achDeficit = 0;
   drag = null;
   const fxl = $('fx'); if (fxl) fxl.innerHTML = '';
@@ -1718,6 +1722,7 @@ function openAccount(note = '') {
       <div class="section-label">Ratings by mode</div><table class="acct-table">${rows}</table>
       <div class="section-label">Against the bots (W–L–D)</div><table class="acct-table">${bot('v1')}${bot('jules')}</table>
       <div class="section-label">Recent rated games</div><table class="acct-table">${recent}</table>
+      ${reviewHistory()}
       <div class="btn-row"><button class="btn" data-acct="signout">Sign out</button></div>`;
     modal.querySelector('[data-acct="signout"]').addEventListener('click', () => { Acc.signOut().then(() => { accountTab = 'in'; openAccount(); }); });
   }).catch((e) => {
@@ -2120,6 +2125,8 @@ window.addEventListener('pointerup', (e) => {
 
 // ---------------------------------------------------------------- panel actions
 panel.addEventListener('click', (e) => {
+  const jump = e.target.closest('[data-frame]');
+  if (jump && ui.review) return reviewGo(+jump.dataset.frame);
   const btn = e.target.closest('[data-act]');
   if (!btn || btn.disabled) return;
   const act = btn.dataset.act;
@@ -2140,7 +2147,8 @@ panel.addEventListener('click', (e) => {
     case 'review-prev': return reviewGo(ui.review.k - 1);
     case 'review-next': return reviewGo(ui.review.k + 1);
     case 'review-last': return reviewGo(ui.frames.length - 1);
-    case 'review-mistake': return findMistake();
+    case 'review-analyze': return analyzeGame();
+    case 'review-worst': return reviewWorst();
     case 'review-exit': return endReview();
     case 'report-opp': return openReport(ui.names[other(c)], G.gid);
     case 'block-opp':
@@ -2414,7 +2422,7 @@ function openRules() {
         <li><b>Coins and shop:</b> earn 1 coin per move, plus the defeated piece's value when you win a spin, and 2 coins when your attacker loses one. Pawn 3, knight 8, bishop 8, rook 12, queen 20. Buying uses your turn. Bought pieces go on an empty square in your half (pawns not on your back rank), can block a check, and can't give check when placed.</li>
         <li><b>Secret Swap:</b> takes your turn and can't be used while you're in check. The move list shows that a swap happened, but not which pieces. A swapped piece is revealed when it makes a move its disguise couldn't.</li>
         <li><b>Clock:</b> each player has 10 minutes for the whole game, counting down on their turn. Run out and you lose, unless your opponent only has a king (or a king and one bishop or knight), which is a draw.</li>
-        <li><b>Game review:</b> after a game, press <b>Review game</b> to step through every position with all secrets revealed (arrow keys work too), and <b>Find my biggest mistake</b> to have Jules show the move it would have played instead.</li>
+        <li><b>Game review:</b> after a game, press <b>Review game</b> to step through every position with all secrets revealed (arrow keys work too), and <b>Analyze game</b> to have Jules rate every move like chess.com does (Brilliant, Great, Best, Excellent, Good, Inaccuracy, Mistake, Blunder), show its best move as a green arrow, and work out each player's accuracy. Powers, swaps and other twists are marked but not rated. Your accuracy from each reviewed game is saved on this device and shown on your profile.</li>
         <li><b>Reconnecting:</b> if your connection drops in an online game, the game pauses and reconnects for up to 2 minutes. Closed the page? Open the game again within 10 minutes and press <b>Rejoin</b>.</li>
         <li><b>Ratings:</b> nobody drops below 100. You can block or report a player from the result screen or your friends list.</li>
         <li><b>Arrows:</b> right-click and drag (on a phone, press and hold a square, then drag) to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
@@ -2656,7 +2664,7 @@ function openReport(name, game) {
 
 // ---------------------------------------------------------------- game review
 // Every position of the game is kept; after it ends you can step through them with all secrets revealed,
-// and ask Jules to find your biggest mistake.
+// and have Jules rate every move (Brilliant to Blunder) and each player's accuracy.
 function startReview() {
   if (!ui.frames || ui.frames.length < 2) return;
   ui.review = { k: ui.frames.length - 1, real: G, note: '' };
@@ -2670,6 +2678,8 @@ function reviewGo(k) {
   ui.selected = null; ui.moves = [];
   if (!ui.review.keepArrows) { ui.arrows = []; ui.marks = []; }
   ui.review.keepArrows = false;
+  const here = ui.analysis && ui.analysis.byFrame[ui.review.k];
+  if (here && here.best) ui.arrows = [{ from: here.best.from, to: here.best.to, color: 'green' }];
   render();
 }
 function endReview() {
@@ -2679,64 +2689,146 @@ function endReview() {
   ui.arrows = []; ui.marks = [];
   render();
 }
+// Move ratings, like chess.com's: Jules scores each position, the score becomes the mover's chance of winning,
+// and a move is rated by how much of that chance it gave away compared with Jules's best move.
+const CLASS = {
+  brilliant: { name: 'Brilliant', sym: '!!', color: '#1bada6' },
+  great: { name: 'Great', sym: '!', color: '#5c8bb0' },
+  best: { name: 'Best', sym: '★', color: '#81b64c' },
+  excellent: { name: 'Excellent', sym: '✓', color: '#96bc4b' },
+  good: { name: 'Good', sym: '✓', color: '#97af8b' },
+  inaccuracy: { name: 'Inaccuracy', sym: '?!', color: '#f7c631' },
+  mistake: { name: 'Mistake', sym: '?', color: '#ff9b42' },
+  blunder: { name: 'Blunder', sym: '??', color: '#fa412d' },
+  special: { name: 'Twist', sym: '✦', color: '#a77fd6' },
+};
+const CLASS_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
+const winP = (cp) => 1 / (1 + Math.pow(10, -Math.max(-1500, Math.min(1500, cp)) / 400));
+/** chess.com-style move accuracy from the drop in winning chances (in percentage points). */
+const moveAccuracy = (lossPct) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * lossPct) - 3.1669));
+const clsBadge = (cls, extra = '') => `<span class="cls-badge ${extra}" style="background:${CLASS[cls].color}" title="${CLASS[cls].name}">${CLASS[cls].sym}</span>`;
+
+/** What happened between frame i and i+1: a chess move to rate, a twist (power, swap, purchase…), or nothing. */
+function frameMove(i) {
+  const a = ui.frames[i].G, b = ui.frames[i + 1].G, last = b.history[b.history.length - 1];
+  if (!last || b.history.length !== a.history.length + 1 || a.result) return null;
+  const hIdx = b.history.length - 1, color = last.color;
+  if (/^\[/.test(last.text) || /^[A-Z]@/.test(last.text) || !b.lastMove || b.lastMove.via != null || a.minigame || a.turn !== color) return { special: true, color, hIdx };
+  const mover = a.board[b.lastMove.from], landed = b.board[b.lastMove.to];
+  if (!mover || mover.owner !== color) return { special: true, color, hIdx };
+  const move = { from: b.lastMove.from, to: b.lastMove.to };
+  if (mover.type === 'P' && landed && landed.type !== 'P' && E.rankOf(move.to) === (color === W ? 7 : 0)) move.promo = landed.type;
+  return { move, color, hIdx };
+}
+/** A real sacrifice: a piece (not a pawn) left where the opponent can take it for less than it's worth. */
+function isSacrifice(i, move) {
+  const a = ui.frames[i].G, b = ui.frames[i + 1].G, p = b.board[move.to];
+  if (!p || p.type === 'P' || p.type === 'K') return false;
+  const v = E.PIECE_VALUE[p.type], took = a.board[move.to], tookV = took ? E.PIECE_VALUE[took.type] : 0;
+  if (tookV >= v) return false;
+  const enemy = other(p.owner), hits = E.attackers(b.board, move.to, enemy);
+  if (!hits.length) return false;
+  const guards = E.attackers(b.board, move.to, p.owner);
+  const cheapest = Math.min(...hits.map((s) => E.PIECE_VALUE[b.board[s].type] || 0));
+  return !guards.length || cheapest < v;
+}
+function analyzeGame() {
+  const r = ui.review;
+  if (!r || r.busy) return;
+  const jobs = [];
+  for (let i = 0; i + 1 < ui.frames.length; i++) { const fm = frameMove(i); if (fm) jobs.push({ i, ...fm }); }
+  if (!jobs.length) { r.note = 'There are no moves to analyze in this game.'; return render(); }
+  const res = { byFrame: {}, counts: { w: {}, b: {} }, accs: { w: [], b: [] } };
+  let k = 0;
+  const finish = () => {
+    r.busy = '';
+    res.acc = { w: null, b: null };
+    for (const c of [W, B]) if (res.accs[c].length) res.acc[c] = Math.round(res.accs[c].reduce((x, y) => x + y, 0) / res.accs[c].length * 10) / 10;
+    ui.analysis = res;
+    const me = ui.viewer;
+    if (res.acc[me] != null && (ui.bot || ui.online)) { // keep your score
+      const list = store.get('reviews', []);
+      list.unshift({ at: Date.now(), mode: ui.gameMode, acc: res.acc[me], counts: res.counts[me], vs: ui.names[other(me)] || '' });
+      store.set('reviews', list.slice(0, 50));
+    }
+    reviewGo(r.k);
+  };
+  const step = () => {
+    if (ui.review !== r) return;
+    if (k >= jobs.length) return finish();
+    const j = jobs[k++];
+    r.busy = `Jules is analyzing move ${k} of ${jobs.length}…`;
+    render();
+    setTimeout(() => {
+      if (ui.review !== r) return;
+      if (j.special) { res.byFrame[j.i + 1] = { cls: 'special', color: j.color, hIdx: j.hIdx }; return step(); }
+      let out = null;
+      try { out = Jules.reviewMove(structuredClone(ui.frames[j.i].G), j.move, 150, true); } catch { out = null; }
+      if (!out) { res.byFrame[j.i + 1] = { cls: 'special', color: j.color, hIdx: j.hIdx }; return step(); }
+      const before = winP(out.bestScore), after = out.same ? before : winP(out.playedScore), loss = Math.max(0, before - after);
+      let cls = out.same ? 'best' : loss <= 0.02 ? 'excellent' : loss <= 0.05 ? 'good' : loss <= 0.10 ? 'inaccuracy' : loss <= 0.20 ? 'mistake' : 'blunder';
+      if (loss <= 0.02 && after >= 0.45 && isSacrifice(j.i, j.move)) cls = 'brilliant';
+      else if (out.same && out.secondScore != null && before < 0.97 && before - winP(out.secondScore) >= 0.15) cls = 'great';
+      res.byFrame[j.i + 1] = { cls, color: j.color, hIdx: j.hIdx, best: out.same ? null : out.best, played: j.move, loss };
+      res.counts[j.color][cls] = (res.counts[j.color][cls] || 0) + 1;
+      res.accs[j.color].push(moveAccuracy(loss * 100));
+      step();
+    }, 15);
+  };
+  r.note = '';
+  step();
+}
+/** Jump to your worst move. */
+function reviewHistory() {
+  const past = store.get('reviews', []);
+  if (!past.length) return '';
+  const avg = Math.round(past.reduce((x, y) => x + y.acc, 0) / past.length * 10) / 10;
+  const best = past.reduce((m, y) => (y.counts.brilliant || 0) + m, 0), blunders = past.reduce((m, y) => (y.counts.blunder || 0) + m, 0);
+  return `<div class="section-label">Game reviews (this device)</div>
+    <div class="acct-summary"><div><div class="acct-big">${avg}%</div><div class="muted">Average accuracy (${past.length} game${past.length === 1 ? '' : 's'})</div></div>
+      <div><div class="acct-big">${best} ${clsBadge('brilliant')} · ${blunders} ${clsBadge('blunder')}</div><div class="muted">Brilliant moves · blunders</div></div></div>
+    <table class="acct-table">${past.slice(0, 5).map((x) => `<tr><td>${new Date(x.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</td><td>${esc(modeInfo(x.mode).name)}${x.vs ? ` vs ${esc(x.vs)}` : ''}</td><td class="num"><b>${x.acc}%</b></td></tr>`).join('')}</table>`;
+}
+function reviewWorst() {
+  const a = ui.analysis;
+  if (!a) return;
+  let worst = null;
+  for (const [k, e] of Object.entries(a.byFrame)) if (e.color === ui.viewer && e.cls !== 'special' && (!worst || e.loss > worst.loss)) worst = { k: +k, loss: e.loss };
+  if (!worst || worst.loss < 0.05) { ui.review.note = 'You made no real mistakes in this game. Well played!'; return render(); }
+  ui.review.note = '';
+  reviewGo(worst.k);
+}
 function reviewCard() {
-  const r = ui.review, n = ui.frames.length - 1, h = G.history[G.history.length - 1];
+  const r = ui.review, n = ui.frames.length - 1, h = G.history[G.history.length - 1], a = ui.analysis;
   const label = r.k === 0 ? 'Starting position' : h ? `${Math.ceil(r.k / 2)}. ${h.color === W ? '' : '… '}${moveText(h)}` : '';
+  const here = a && a.byFrame[r.k];
+  const sanSq = (m) => `${E.sqName(m.from)}→${E.sqName(m.to)}`;
+  let verdict = '';
+  if (here) {
+    const who = nm(here.color);
+    verdict = `<div class="verdict">${clsBadge(here.cls, 'big')}<div><b>${here.cls === 'special' ? 'A twist' : CLASS[here.cls].name}</b><span class="muted">${here.cls === 'special' ? `${who} used a power, swap or other twist. Twists aren't rated.`
+      : here.best ? `${who}'s move. Jules's best was <b>${sanSq(here.best)}</b> (green arrow).` : `${who} found Jules's best move.`}</span></div></div>`;
+  }
+  const summary = a ? `<table class="cls-table"><tr><th></th><th>${nm(W)}</th><th>${nm(B)}</th></tr>
+      <tr class="acc"><td>Accuracy</td><td>${a.acc.w != null ? `${a.acc.w}%` : '–'}</td><td>${a.acc.b != null ? `${a.acc.b}%` : '–'}</td></tr>
+      ${CLASS_ORDER.map((c) => `<tr><td>${clsBadge(c)} ${CLASS[c].name}</td><td>${a.counts.w[c] || 0}</td><td>${a.counts.b[c] || 0}</td></tr>`).join('')}</table>` : '';
+  const past = store.get('reviews', []);
+  const avg = past.length ? Math.round(past.reduce((x, y) => x + y.acc, 0) / past.length * 10) / 10 : null;
   return `<div class="card"><h3>${I.flip} Game review</h3>
     <p class="review-pos">Position <b>${r.k}</b> of ${n}${label ? ` · <span class="review-move">${label}</span>` : ''}</p>
-    <p class="lobby-help">Every secret is shown: hidden queens, mines, traitors, peels and more.</p>
+    ${verdict}
     <div class="review-nav">
       <button class="btn" data-act="review-first" ${r.k ? '' : 'disabled'} title="Start">⏮</button>
       <button class="btn" data-act="review-prev" ${r.k ? '' : 'disabled'} title="Back">◀</button>
       <button class="btn" data-act="review-next" ${r.k < n ? '' : 'disabled'} title="Forward">▶</button>
       <button class="btn" data-act="review-last" ${r.k < n ? '' : 'disabled'} title="End">⏭</button>
     </div>
-    <button class="btn primary" data-act="review-mistake" ${r.busy ? 'disabled' : ''}>${I.crown} ${r.busy ? esc(r.busy) : 'Find my biggest mistake'}</button>
+    ${a ? `${summary}<button class="btn" data-act="review-worst">Jump to my biggest mistake</button>`
+      : `<button class="btn primary" data-act="review-analyze" ${r.busy ? 'disabled' : ''}>${I.crown} ${r.busy ? esc(r.busy) : 'Analyze game'}</button>
+         <p class="lobby-help">Jules rates every move, from Brilliant to Blunder, and works out each player's accuracy. Every secret is shown on the board.</p>`}
     ${r.note ? `<div class="rated">${r.note}</div>` : ''}
+    ${avg != null ? `<p class="lobby-help">Your average accuracy over ${past.length} reviewed game${past.length === 1 ? '' : 's'}: <b>${avg}%</b></p>` : ''}
     <button class="btn" data-act="review-exit">Back to the result</button></div>`;
-}
-/** Jules replays each of your moves and finds the one that cost the most compared with its own choice. */
-function findMistake() {
-  const r = ui.review;
-  if (!r || r.busy) return;
-  const me = ui.viewer, todo = [];
-  for (let i = 0; i + 1 < ui.frames.length; i++) {
-    const a = ui.frames[i].G, b = ui.frames[i + 1].G, last = b.history[b.history.length - 1];
-    if (a.turn !== me || !last || last.color !== me || /^\[/.test(last.text) || !b.lastMove || b.lastMove.via != null || a.result || a.minigame) continue;
-    const mover = a.board[b.lastMove.from], landed = b.board[b.lastMove.to];
-    const move = { from: b.lastMove.from, to: b.lastMove.to };
-    if (mover && mover.type === 'P' && landed && landed.type !== 'P' && E.rankOf(move.to) === (me === W ? 7 : 0)) move.promo = landed.type;
-    todo.push({ i, move });
-  }
-  if (!todo.length) { r.note = 'There are no moves of yours to check in this game.'; return render(); }
-  let worst = null, k = 0;
-  const step = () => {
-    if (ui.review !== r) return;
-    if (k >= todo.length) {
-      r.busy = '';
-      if (!worst || worst.loss < 60) { r.note = 'Jules found no real mistakes. Well played!'; return render(); }
-      const san = (m) => `${E.sqName(m.from)}→${E.sqName(m.to)}`;
-      r.note = `Your biggest mistake was move ${Math.ceil((worst.i + 1) / 2)}: you played <b>${san(worst.move)}</b>, but Jules would have played <b>${san(worst.best)}</b>, about <b>${(worst.loss / 100).toFixed(1)}</b> pawns better. Green is Jules's move, red is yours.`;
-      ui.arrows = [{ from: worst.best.from, to: worst.best.to, color: 'green' }, { from: worst.move.from, to: worst.move.to, color: 'red' }];
-      ui.marks = [];
-      r.keepArrows = true;
-      return reviewGo(worst.i);
-    }
-    const t = todo[k++];
-    r.busy = `Jules is checking move ${k} of ${todo.length}…`;
-    render();
-    setTimeout(() => {
-      let res = null;
-      try { res = Jules.reviewMove(structuredClone(ui.frames[t.i].G), t.move, 200); } catch { res = null; }
-      if (res && !res.same && res.best) {
-        const loss = Math.max(-5000, Math.min(5000, res.bestScore)) - Math.max(-5000, Math.min(5000, res.playedScore));
-        if (!worst || loss > worst.loss) worst = { i: t.i, move: t.move, best: res.best, loss };
-      }
-      step();
-    }, 20);
-  };
-  r.note = '';
-  step();
 }
 document.addEventListener('keydown', (e) => {
   if (!ui.review || !modal.classList.contains('hidden') || /input|textarea/i.test(e.target.tagName)) return;
