@@ -1109,6 +1109,23 @@ function powersCard() {
   return `<div class="card powers"><h3>${I.bolt} Powers</h3><div class="power-grid">${slots}</div>${extras ? `<div class="power-grid extras">${extras}</div>` : ''}${picks}${push}
     <p class="shop-help">Using a power takes your turn. A used power recharges for ${E.POWER_RECHARGE} turns, then comes back as a new random one. Hover a power to read what it does.</p></div>`;
 }
+/** Historical Chess: what each special unit on the board does, yours first, beside the board. */
+function armyUnitsCard() {
+  if (!G.twists.history || ui.phase !== 'play') return '';
+  const me = ui.viewer, foe = me === W ? B : W;
+  const side = (c, who) => {
+    const id = G.armies[c];
+    if (!id) return '';
+    const a = E.ARMIES[id];
+    const units = Object.entries(a.kinds).map(([type, kind]) => {
+      const left = G.board.filter((p) => p && p.owner === c && p.kind === kind).length;
+      return `<div class="army-unit ${left ? '' : 'gone'}"><span class="army-unit-pc">${pieceSVG(type, c, kind)}</span>
+        <span><b>${esc(E.KINDS[kind].name)} <span class="unit-left">×${left}</span></b><span class="muted">${esc(E.KINDS[kind].desc)}</span></span></div>`;
+    }).join('');
+    return `<div class="army-side" style="--ac:${a.color}"><div class="army-side-head">${armyEmblem(id, 26)}<b>${esc(a.name)}</b><span class="muted">${who}</span></div>${units}</div>`;
+  };
+  return `<div class="card army-units"><h3>${I.helmet} Special units</h3>${side(me, 'You')}${side(foe, nm(foe))}</div>`;
+}
 /** Typing Test prize: choose any power (except Typing Test) to keep as an extra. */
 function openExtraPicker() {
   const c = ui.viewer;
@@ -1382,7 +1399,7 @@ function renderPanel() {
   } else if (ui.phase === 'play') {
     const showSecrets = ui.online || ui.bot || G.turn === ui.viewer;
     const items = showSecrets ? secretItems(ui.viewer) : '';
-    body = powersCard() + connectionCard() + drawOfferCard() + playCard() + shopCard() + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
+    body = powersCard() + armyUnitsCard() + connectionCard() + drawOfferCard() + playCard() + shopCard() + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
   } else {
     body = connectionCard() + (ui.review ? reviewCard() : overCard());
   }

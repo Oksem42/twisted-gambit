@@ -838,3 +838,8 @@ a { color: inherit; }
 @keyframes fx-slash { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 50% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
 .fx-claw { background: repeating-linear-gradient(-60deg, transparent 0 18%, color-mix(in srgb, var(--ac) 90%, #fff) 18% 22%, transparent 22% 32%); clip-path: inset(15% 15% 15% 15%); animation: fx-fade .85s ease-in forwards; }
 .fx-swoop { background: linear-gradient(135deg, transparent 30%, color-mix(in srgb, var(--ac) 45%, transparent) 50%, transparent 70%); animation: fx-fade .85s ease-in forwards; }
+.army-units .army-side { border-left: 3px solid var(--ac); padding: 6px 0 4px 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.army-side-head { display: flex; align-items: center; gap: 8px; }
+.army-side-head .muted { margin-left: auto; font-size: 12px; }
+.army-units .army-unit.gone { opacity: .45; }
+.unit-left { font-weight: 600; color: var(--ac); margin-left: 4px; }
