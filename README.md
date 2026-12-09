@@ -50,11 +50,12 @@ Online play runs through **Supabase Realtime** (the same project as Charmed Hold
 
 ## Accounts and ratings
 
-Players can sign in with a **username and password** (sidebar, bottom). Online games between two signed-in players are **rated** per mode with Elo (everyone starts at 1200), and games against Bot v1 and Jules are saved to each player's stats. A rated game counts only when **both** players' browsers report the same result, and the ratings are calculated by the database itself, so nobody can edit their own rating.
+Players can sign in with a **username and password** (sidebar, bottom). Online games between two signed-in players are **rated** per mode (everyone starts at 1200; a win is **+50**, a loss **−50**, a draw changes nothing; your overall rating is the **average of the modes you've played**), and games against Bot v1 and Jules are saved to each player's stats. A rated game counts only when **both** players' browsers report the same result, and the ratings are calculated by the database itself, so nobody can edit their own rating.
 
 One-time setup in the Supabase project (the same one used for online play):
 
 1. **SQL Editor → New query**: paste all of `supabase-accounts.sql` and click **Run**. (Safe to run again.)
+   Then run `supabase-elo.sql` too (the current rating rules).
 2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email", then **Save**. Accounts use made-up addresses like `name@players.gerasimos-gambit.com`, which are never emailed.
 
 3. **Friends and achievements:** also run all of `supabase-social.sql` the same way (after `supabase-accounts.sql`).

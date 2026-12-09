@@ -2,6 +2,7 @@
 -- Paste this whole file into Supabase: SQL Editor > New query > Run. Safe to run again.
 -- Then: Authentication > Sign In / Providers > Email: turn OFF "Confirm email" (players sign up with a username, not a real email).
 --
+-- Rating rules (flat +50 / -50, overall = average of the modes) are set by supabase-elo.sql: run it after this file.
 -- How rated games work: both players' browsers report the result of an online game. Only when the two reports
 -- agree does the game count, and then the database itself updates both Elo ratings. Nobody can write ratings directly.
 

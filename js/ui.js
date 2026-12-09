@@ -2272,7 +2272,7 @@ function openRules() {
         <li><b>Arrows:</b> right-click and drag to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
         <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. Pawns auto-promote to a queen. Right-click, or click an empty square, to cancel.</li>
         <li><b>Pass &amp; play:</b> a privacy screen hides the board between turns so the next player can take the device.</li>
-        <li><b>Accounts:</b> sign in (bottom of the sidebar) with a username and password. Online games between two signed-in players are rated per mode (everyone starts at 1200). A game counts once both players’ browsers report the same result. Games against the bots are saved to your stats.</li>
+        <li><b>Accounts:</b> sign in (bottom of the sidebar) with a username and password. Online games between two signed-in players are rated per mode: everyone starts at 1200, a win is +50, a loss −50 and a draw changes nothing. Your overall rating is the average of your ratings in the modes you've played. A game counts once both players’ browsers report the same result. Games against the bots are saved to your stats.</li>
         <li><b>Online:</b> create a game and send the invite link (or 5-letter code), or press <b>Find Opponent</b> to be matched with a random player in the same mode.</li>
       </ul>
     </div></div>`;
