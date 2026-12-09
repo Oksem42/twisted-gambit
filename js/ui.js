@@ -32,6 +32,8 @@ const MODES = [
     desc: 'Secretly pick one of your pieces. Each time it captures, it becomes the piece it captured, but keeps its old look.' },
   { key: 'gambler', name: "Gambler's Gambit", icon: I.wheel, tag: 'Every capture spins a wheel',
     desc: 'Every capture spins a wheel, and better pieces get bigger slices. Whoever it lands on takes the other. Only the king always wins. Earn coins and buy new pieces in the shop.' },
+  { key: 'history', name: 'Historical Chess', icon: I.helmet, tag: 'Lead a real historical army',
+    desc: 'Each player picks one of 3 historical armies, from the Roman Legion to the Mongol Horde. Every army has its own special pieces, with their own moves.' },
   { key: 'powers', name: '"Regular chess"', icon: I.bolt, tag: 'chess but normal',
     desc: 'chess but normal' },
 ];
@@ -409,6 +411,7 @@ function applyRemote(a) {
       case 'setTraitor': E.setTraitor(G, a.color, a.sq); break;
       case 'setMines': E.setMines(G, a.color, a.squares); break;
       case 'setShifter': E.setShifter(G, a.color, a.sq); break;
+      case 'setArmy': E.setArmy(G, a.color, a.id); break;
       case 'ready':
         if (a.gid && G.gid && a.gid !== G.gid) return; // from the previous game
         ui.ready[a.color] = true; return checkReady();
@@ -416,11 +419,13 @@ function applyRemote(a) {
         if (a.t != null) ui.clock[G.turn] = Math.min(TIME_CONTROL, a.t);
         const go = () => {
           const before = capturesNow();
+          const armyFx = armyFxFor(a.move);
           try { E.makeMove(G, a.move); } catch (e) { ui.flash = `Sync problem: ${e.message}`; return render(); }
           sound(G.lastExplosion != null ? 'boom' : G.check ? 'check' : capturesNow() > before ? 'capture' : 'move');
           ui.fresh = null;
           ui.anim = slidesFor(a.move);
           moveFx(a.move, false);
+          if (armyFx) ui.fx = armyFx;
           afterAction();
         };
         const spin = G.twists.gambler ? E.previewSpin(G, a.move) : null;
@@ -564,7 +569,8 @@ function pieceHTML(p, extra = '') {
     if (tr && tr.id === p.id && !tr.used) badges += `<span class="badge dagger" title="${COLOR[c]}'s traitor">${I.traitor}</span>`;
     if (G.shifter && G.shifter[c] === p.id) badges += `<span class="badge lizard" title="${COLOR[c]}'s shapeshifter">${I.shifter}</span>`;
   }
-  return `<div class="pc ${p.owner} ${extra}">${t ? pieceSVG(t, p.owner) : tokenSVG(p.owner)}${badges}</div>`;
+  const kind = p.kind && (seeTrue || p.shown === p.type) ? p.kind : null;
+  return `<div class="pc ${p.owner} ${extra}${kind ? ' unit' : ''}"${kind ? ` style="--ac:${(armyOfKind(kind) || {}).color}" title="${esc(E.KINDS[kind].name)}: ${esc(E.KINDS[kind].desc)}"` : ''}>${t ? pieceSVG(t, p.owner, kind) : tokenSVG(p.owner)}${badges}</div>`;
 }
 
 function currentStep() { return ui.phase === 'secret' && ui.setupQueue[0] ? ui.setupQueue[0].steps[0] : null; }
@@ -674,6 +680,7 @@ function publicChips(c) {
     const id = G.shifter[c];
     return `<span class="chip ${id != null && !E.findById(G, id) ? 'spent' : ''}" title="Shapeshifter">${I.shifter} shapeshifter</span>`;
   }
+  if (t.history) return G.armies[c] ? `<span class="chip army-chip" style="--ac:${E.ARMIES[G.armies[c]].color}">${esc(E.ARMIES[G.armies[c]].name)}</span>` : '<span class="chip">choosing an army…</span>';
   if (t.powers) return `<span class="chip" title="Powers ready to use">${I.bolt} ${G.powers[c].filter((p) => !p.wait).length}/3 ready${G.extras[c].length ? ` +${G.extras[c].length} extra` : ''}</span>`;
   if (t.gambler) return `<span class="chip coin-chip" title="Coins">${I.coin} ${G.coins[c]}</span>`;
   return '';
@@ -723,6 +730,7 @@ function renderPromo() {
 const reduceMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 function slidesFor(move) {
   if (G.lastSpin && !G.lastSpin.won) return []; // the attacker lost its spin, so nothing travels
+  if (G.lastMove && G.lastMove.shot) return []; // a shot: the shooter stays put
   if (G.lastMove && G.lastMove.from === move.from && G.lastMove.to !== move.to) return [{ from: move.from, to: G.lastMove.to }]; // slipped or warped
   const out = [{ from: move.from, to: move.to }];
   const p = G.board[move.to];
@@ -762,6 +770,8 @@ function runSlides() {
 
 function render() {
   saveActive();
+  const intro = G.twists.history && ui.phase === 'play' && G.ply === 0 && !ui.armyIntro && G.armies.w && G.armies.b;
+  if (intro) ui.armyIntro = true;
   if (!ui.review && !ui.predict && (ui.phase === 'play' || ui.phase === 'over') && G.history) {
     const key = `${G.gid || ''}:${G.ply}:${G.history.length}`, f = ui.frames || (ui.frames = []);
     if (!f.length || f[f.length - 1].key !== key) f.push({ key, G: structuredClone(G) });
@@ -777,6 +787,7 @@ function render() {
   renderPromo();
   renderArrows();
   updateClocks();
+  if (intro) showArmyIntro();
 }
 function refresh() { if (ui.lobbyOpen) renderLobby(); else render(); }
 
@@ -874,6 +885,7 @@ function runFx() {
     const el = fxBox('fx-gulp', [g.at], g.piece, 2600);
     if (el) el.style.animationDelay = `${(fx.build || 0) + 250}ms`;
   }
+  if (fx.kind === 'army') return runArmyFx(fx);
   switch (fx.kind) {
     case 'piston': {
       const s = sqBox(a.from), t = sqBox(a.to);
@@ -1021,6 +1033,12 @@ function setupCard() {
     return `<div class="card alert">${head}<h3>${I.shifter} Choose your shapeshifter</h3>
       <p>Click one of your pieces (not the king). Each time it captures, it secretly becomes the piece it captured, while keeping its current look.</p>
       <button class="btn primary big" data-act="confirm" ${G.shifter[c] == null ? 'disabled' : ''}>Confirm</button></div>`;
+  }
+  if (step === 'army') {
+    return `<div class="card alert">${head}<h3>${I.helmet} Choose your army</h3>
+      <p>Your opponent sees which army you pick. The units on each card replace those pieces in your army.</p>
+      <div class="army-list">${G.armyOffers[c].map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
+      <button class="btn primary big" data-act="confirm" ${G.armies[c] ? '' : 'disabled'}>${G.armies[c] ? `Lead the ${esc(E.ARMIES[G.armies[c]].name)}` : 'Pick an army'}</button></div>`;
   }
   if (step === 'objective') {
     const o = E.objectiveById(G.objectives[c]);
@@ -1226,7 +1244,20 @@ function predictCard() {
     <button class="btn" data-act="predict-cancel">Cancel</button></div></div>`;
 }
 
+function choiceCard() {
+  const label = (x) => (x.shoot ? (x.capture && G.board[x.from] && G.board[x.from].kind === 'greekfire' ? 'Burn it without moving' : 'Fire without moving')
+    : x.capSq != null ? 'Charge through and capture' : x.capture ? 'Move there and capture' : 'Sail past to that square');
+  return `<div class="card alert"><h3>${I.helmet} Which move?</h3><p>This piece can reach that square in more than one way.</p>
+    <div class="choice-list">${ui.choice.map((x, k) => `<button class="btn ${k ? '' : 'primary'}" data-act="choose-move" data-k="${k}">${label(x)}</button>`).join('')}
+    <button class="btn ghost" data-act="choose-cancel">Cancel</button></div></div>`;
+}
+function pickMoveTo(i) {
+  const opts = ui.moves.filter((x) => x.to === i);
+  if (opts.length > 1) { ui.choice = opts; return render(); }
+  return doMove(opts[0]);
+}
 function playCard() {
+  if (ui.choice) return choiceCard();
   if (ui.predict) return predictCard();
   if (ui.mg) return `<div class="card"><h3><span class="spinner"></span>Minigame!</h3><p>The clocks are paused until it ends.</p></div>`;
   if (ui.spinning) return `<div class="card"><h3><span class="spinner"></span>Spinning the wheel…</h3><p>The clock is paused until it lands.</p></div>`;
@@ -1419,7 +1450,7 @@ function traitorReady(c) {
   return G.twists.traitor && tr && !tr.used && !!E.findById(G, tr.id);
 }
 
-const setupSteps = () => ['hiddenQueen', 'traitor', 'objective', 'mines', 'shifter'].filter((k) => G.twists[k]);
+const setupSteps = () => [...['hiddenQueen', 'traitor', 'objective', 'mines', 'shifter'].filter((k) => G.twists[k]), ...(G.twists.history ? ['army'] : [])];
 
 function handoff(color, purpose = 'turn') {
   ui.selected = null; ui.moves = []; ui.tool = null; ui.swapFirst = null;
@@ -1535,7 +1566,9 @@ function botPlay(game, action) {
       if (action.type === 'swap') { E.doSwap(G, action.a, action.b); sound('reveal'); ui.anim = null; }
       else if (action.type === 'buy') { E.buyPiece(G, action.piece, action.sq); sound('reveal'); ui.anim = null; }
       else {
+        const armyFx = armyFxFor(move);
         E.makeMove(G, move);
+        if (armyFx) ui.fx = armyFx;
         sound(G.lastExplosion != null ? 'boom' : G.check ? 'check' : capturesNow() > before ? 'capture' : 'move');
         ui.anim = slidesFor(move);
         moveFx(move, false);
@@ -1602,7 +1635,7 @@ function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
-  ui.frames = []; ui.review = null; ui.analysis = null;
+  ui.frames = []; ui.review = null; ui.analysis = null; ui.armyIntro = false; ui.choice = null;
   ui.achDeficit = 0;
   drag = null;
   const fxl = $('fx'); if (fxl) fxl.innerHTML = '';
@@ -1752,7 +1785,7 @@ function doMove(m, dropped = false) {
   }
   if (G.twists.gambler && m.roll == null) m = { ...m, roll: Math.random() };
   tick();
-  const act = { kind: 'move', t: Math.round(ui.clock[ui.viewer]), move: { from: m.from, to: m.to, traitor: !!m.traitor, promo: typeof m.promo === 'string' ? m.promo : undefined, prophecy: m.prophecy || undefined, roll: m.roll } };
+  const act = { kind: 'move', t: Math.round(ui.clock[ui.viewer]), move: { from: m.from, to: m.to, traitor: !!m.traitor, promo: typeof m.promo === 'string' ? m.promo : undefined, prophecy: m.prophecy || undefined, roll: m.roll, shoot: m.shoot || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
   const spin = G.twists.gambler ? E.previewSpin(G, m) : null;
   if (spin && spin.odds < 1) { // both players watch the same wheel before the result is applied
     sendAct(act);
@@ -1764,6 +1797,7 @@ function doMove(m, dropped = false) {
 function commitMove(m, dropped, act) {
   const before = capturesNow();
   const revealedBefore = G.board.filter((p) => p && p.shown === p.type).length;
+  const armyFx = armyFxFor(m);
   try { E.makeMove(G, m); } catch (e) { ui.flash = e.message; return render(); }
   if (act) sendAct(act);
   const revealed = G.board.filter((p) => p && p.shown === p.type).length > revealedBefore;
@@ -1771,6 +1805,7 @@ function commitMove(m, dropped, act) {
   ui.fresh = dropped ? m.to : null;
   ui.anim = dropped ? null : slidesFor(m);
   moveFx(m, dropped);
+  if (armyFx) ui.fx = armyFx;
   ui.flash = '';
   afterAction();
 }
@@ -2046,7 +2081,7 @@ boardEl.addEventListener('pointerdown', (e) => {
   }
   if (ui.selected != null) {
     const m = ui.moves.find((x) => x.to === i);
-    if (m) return doMove(m);
+    if (m) return pickMoveTo(i);
   }
   const p = G.board[i];
   const tr = G.traitor[G.turn];
@@ -2118,6 +2153,7 @@ window.addEventListener('pointerup', (e) => {
     }
     return queuePremove(t);
   }
+  if (el && ui.moves.filter((x) => x.to === +el.dataset.sq).length > 1) { pickMoveTo(+el.dataset.sq); return; }
   const m = el && ui.moves.find((x) => x.to === +el.dataset.sq);
   if (m) doMove(m, m.promo !== true); // dragged pieces are already in place: no slide
   else render();
@@ -2142,6 +2178,9 @@ panel.addEventListener('click', (e) => {
       return render();
     }
     case 'pick-extra': return openExtraPicker();
+    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army); sound('move'); } return render();
+    case 'choose-move': { const m = ui.choice && ui.choice[+btn.dataset.k]; ui.choice = null; return m ? doMove(m) : render(); }
+    case 'choose-cancel': ui.choice = null; ui.selected = null; ui.moves = []; return render();
     case 'review': return startReview();
     case 'review-first': return reviewGo(0);
     case 'review-prev': return reviewGo(ui.review.k - 1);
@@ -2175,6 +2214,7 @@ panel.addEventListener('click', (e) => {
       if (step === 'traitor') sendAct({ kind: 'setTraitor', color: c, sq: E.findById(G, G.traitor[c].id).sq });
       if (step === 'mines') sendAct({ kind: 'setMines', color: c, squares: [...G.mines[c]] });
       if (step === 'shifter') sendAct({ kind: 'setShifter', color: c, sq: E.findById(G, G.shifter[c]).sq });
+      if (step === 'army') sendAct({ kind: 'setArmy', color: c, id: G.armies[c] });
       ui.setupQueue[0].steps.shift();
       if (ui.online) {
         if (!ui.setupQueue[0].steps.length) return markReady();
@@ -2416,6 +2456,7 @@ function openRules() {
         <li><b>Gambler's Gambit:</b> your chance to win a capture is your piece's value divided by both pieces' values (pawn 1, knight 3, bishop 3, rook 5, queen 9). If you win, you capture normally. If you lose, your attacker is removed and the defender stays. Only a king always wins. If losing a spin leaves your king in check, you move again right away, and if you can't escape it's checkmate.</li>
         <li><b>Banana Peel:</b> a piece that stops on or runs over an enemy peel slips: it stops on the peel and slides on in the same direction until something blocks it (a capture it was heading for doesn't happen). Knights jump over peels, and kings never slip.</li>
         <li><b>"Regular chess":</b> you always hold 3 powers (hover one to read it). Using a power takes your turn, except Time Rewind, which undoes your last move and your opponent's reply so you can move again. A used power recharges for 3 of your turns, then comes back as a new random power. No power can leave your own king in check, and kings are never pushed, pulled, spun, slipped or warped.</li>
+        <li><b>Historical Chess:</b> each player is offered 3 different armies and picks one (both armies are shown). The units on the army's card replace those pieces. A shot or a burn takes a piece without moving; where a piece could reach a square two ways, the game asks which you mean. The armies: ${Object.values(E.ARMIES).map((a) => `<b>${esc(a.name)}</b> (${Object.values(a.kinds).map((k) => `${esc(E.KINDS[k].name)}: ${esc(E.KINDS[k].desc)}`).join(' ')})`).join('; ')}.</li>
         <li><b>Hole:</b> dig a hole that both players can see. A piece that steps into it or runs across it falls in and is gone, and the hole fills up. Knights jump over holes, and kings can't walk in, but a Piston can push a king in, and that side loses. Banana peels catch everyone, even their owner's pieces (kings never slip).</li>
         <li><b>Typing Test:</b> both players type the same random passage. The faster typist (words per minute) chooses any power as an <b>extra</b>: it sits beside your 3 slots until you use it, it doesn't recharge, and extras stack. In pass &amp; play, White types first, then Black.</li>
         <li><b>Minigames:</b> Snake, Asteroid Dodge and Tug of War pop up for both players at once, and the clocks pause. In Snake, crashing loses: the last snake standing wins, and if both last the full 30 seconds, the most apples wins. Snake's prize is a Snake piece that moves like a king, a queen and a knight combined. Asteroid Dodge's prize is two moves in a row next turn. Tug of War's prize is a free push: on your turn, push one enemy piece one square before you move. In pass &amp; play, White uses W A S D (or A to tap) and Black uses the arrow keys (or L to tap).</li>
@@ -2660,6 +2701,120 @@ function openReport(name, game) {
       .then(() => { msg.textContent = 'Thanks, your report was sent.'; msg.classList.remove('hidden', 'err'); setTimeout(closeModal, 1200); })
       .catch((x) => { msg.textContent = x.message; msg.classList.add('err'); msg.classList.remove('hidden'); });
   });
+}
+
+// ---------------------------------------------------------------- Historical Chess: armies, intro and battle effects
+const armyOfKind = (kind) => Object.values(E.ARMIES).find((a) => Object.values(a.kinds).includes(kind));
+const ARMY_ICON = { rome: 'shield', mongol: 'horse', sparta: 'spear', samurai: 'sword', viking: 'axe', egypt: 'pyramid', china: 'castle', ottoman: 'moon', aztec: 'sun', england: 'bow', byzantium: 'flame', huns: 'wind' };
+function armyEmblem(id, size = 40) {
+  const a = E.ARMIES[id];
+  const first = Object.entries(a.kinds)[0];
+  return `<span class="army-emblem" style="--ac:${a.color};width:${size}px;height:${size}px">${pieceSVG(first[0], 'w', first[1])}</span>`;
+}
+function armyCard(id, c, on) {
+  const a = E.ARMIES[id];
+  const units = Object.entries(a.kinds).map(([type, kind]) => `<div class="army-unit"><span class="army-unit-pc">${pieceSVG(type, c, kind)}</span>
+      <span><b>${esc(E.KINDS[kind].name)}</b><span class="muted">${esc(E.KINDS[kind].desc)}</span></span></div>`).join('');
+  return `<button class="army-card ${on ? 'on' : ''}" data-act="pick-army" data-army="${id}" style="--ac:${a.color}">
+    <span class="army-head">${armyEmblem(id, 44)}<span><b>${esc(a.name)}</b><span class="muted">${esc(a.era)}</span></span></span>${units}</button>`;
+}
+/** The battle intro: both armies' banners sweep in, then the special units glow. */
+function showArmyIntro() {
+  const w = G.armies.w, b = G.armies.b;
+  if (!w || !b || reduceMotion()) return;
+  const layer = $('fx'), el = document.createElement('div');
+  el.className = 'army-intro';
+  el.innerHTML = `<div class="ai-banner left" style="--ac:${E.ARMIES[w].color}">${armyEmblem(w, 64)}<span><b>${esc(E.ARMIES[w].name)}</b><span>${nm(W)}</span></span></div>
+    <div class="ai-vs">VS</div>
+    <div class="ai-banner right" style="--ac:${E.ARMIES[b].color}"><span><b>${esc(E.ARMIES[b].name)}</b><span>${nm(B)}</span></span>${armyEmblem(b, 64)}</div>`;
+  layer.appendChild(el);
+  sound('end');
+  boardEl.querySelectorAll('.pc.unit').forEach((p, k) => { p.style.animationDelay = `${1300 + (k % 8) * 70}ms`; p.classList.add('muster'); });
+  setTimeout(() => el.remove(), 2600);
+  ui.fxUntil = performance.now() + 2600;
+}
+/** Before a special unit's move is played: what it should look like. */
+function armyFxFor(m) {
+  if (!G.twists.history) return null;
+  const p = G.board[m.from];
+  if (!p || !p.kind) return null;
+  const legal = E.legalMoves(G, m.from).find((x) => x.to === m.to && !!x.shoot === !!m.shoot && (x.capSq == null ? null : x.capSq) === (m.capSq == null ? null : m.capSq));
+  if (!legal) return null;
+  const a = armyOfKind(p.kind);
+  return { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture };
+}
+function projectile(cls, from, to, html = '', ms = 700) {
+  const s = sqBox(from), t = sqBox(to);
+  if (!s || !t) return;
+  const ang = Math.atan2(t.y - s.y, t.x - s.x) * 180 / Math.PI;
+  const el = fxBox(`fx-proj ${cls}`, [from], `<i style="transform:rotate(${ang}deg)">${html}</i>`, ms + 300, { '--dx': `${t.x - s.x}px`, '--dy': `${t.y - s.y}px`, '--ms': `${ms}ms` });
+  return el;
+}
+function runArmyFx(fx) {
+  const col = { '--ac': fx.color };
+  const ring = (at, delay = 0) => { const el = fxBox('fx-army-ring', [at], '', 1200 + delay, col); if (el) el.style.animationDelay = `${delay}ms`; };
+  const burst = (at, delay, cls = 'fx-hit') => setTimeout(() => fxBox(cls, [at], '', 900, col), delay);
+  const line = [];
+  if (fx.unit === 'chariot' || fx.unit === 'strategos') {
+    const df = Math.sign(E.fileOf(fx.to) - E.fileOf(fx.from)), dr = Math.sign(E.rankOf(fx.to) - E.rankOf(fx.from));
+    for (let f = E.fileOf(fx.from), r = E.rankOf(fx.from); f !== E.fileOf(fx.to) || r !== E.rankOf(fx.to); f += df, r += dr) line.push(E.sq(f, r));
+  }
+  switch (fx.unit) {
+    case 'bombard':
+      fxBox('fx-smoke', [fx.from], '', 1200);
+      projectile('ball', fx.from, fx.to, '', 520);
+      burst(fx.to, 520, 'fx-boomhit');
+      shake('quaking', 500);
+      return;
+    case 'longbow':
+      projectile('arrow', fx.from, fx.to, '', 480);
+      burst(fx.to, 480);
+      return;
+    case 'greekfire':
+      projectile('fire', fx.from, fx.to, '', 420);
+      burst(fx.to, 420, 'fx-burn');
+      return;
+    case 'ballista': case 'cannon':
+      if (fx.capture) { projectile(fx.unit === 'cannon' ? 'ball' : 'bolt', fx.from, fx.to, '', 380); burst(fx.to, 380, fx.unit === 'cannon' ? 'fx-boomhit' : 'fx-hit'); if (fx.unit === 'cannon') fxBox('fx-smoke', [fx.from], '', 1100); }
+      ring(fx.to, 300);
+      return;
+    case 'crossbow':
+      if (fx.capture && Math.abs(E.rankOf(fx.to) - E.rankOf(fx.from)) === 2) { projectile('bolt', fx.from, fx.to, '', 300); burst(fx.to, 300); }
+      ring(fx.to, 200);
+      return;
+    case 'chariot': case 'strategos':
+      line.forEach((s, k) => setTimeout(() => fxBox('fx-dust', [s], '', 900, col), k * 70));
+      ring(fx.to, 250);
+      return;
+    case 'horsearcher': case 'khan':
+      fxBox('fx-dust', [fx.from], '', 900, col);
+      ring(fx.to, 200);
+      return;
+    case 'raider':
+      if (fx.via != null) { fxBox('fx-ghost', [fx.via], '', 900, col); fxBox('fx-dust', [fx.from], '', 900, col); }
+      ring(fx.to, 260);
+      return;
+    case 'ninja':
+      fxBox('fx-smoke', [fx.from], '', 900); setTimeout(() => fxBox('fx-smoke', [fx.to], '', 900), 150);
+      return;
+    case 'samurai': case 'attila':
+      setTimeout(() => fxBox('fx-slash', [fx.to], '', 800, col), 160);
+      ring(fx.to, 160);
+      return;
+    case 'jaguar':
+      setTimeout(() => fxBox('fx-claw', [fx.to], '', 900, col), 160);
+      return;
+    case 'eagle':
+      fxBox('fx-swoop', [fx.from, fx.to], '', 900, col);
+      ring(fx.to, 200);
+      return;
+    case 'berserker':
+      if (fx.capSq != null) { burst(fx.capSq, 120, 'fx-boomhit'); shake('quaking', 450); }
+      ring(fx.to, 200);
+      return;
+    default:
+      ring(fx.to, 150);
+  }
 }
 
 // ---------------------------------------------------------------- game review

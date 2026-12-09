@@ -24,7 +24,7 @@ declare me uuid := auth.uid(); o public.gg_reports; g public.gg_games; score num
 begin
   if me is null then raise exception 'not signed in'; end if;
   if p_opponent is null or p_opponent = me then raise exception 'bad opponent'; end if;
-  if p_mode not in ('hiddenQueen', 'traitor', 'objective', 'swap', 'mines', 'prophecy', 'shifter', 'gambler', 'powers') then raise exception 'bad mode'; end if;
+  if p_mode !~ '^[A-Za-z]{2,20}$' or p_mode = 'all' then raise exception 'bad mode'; end if;
   perform pg_advisory_xact_lock(hashtext(p_gid));
   insert into public.gg_reports (gid, reporter, opponent, mode, color, outcome)
     values (p_gid, me, p_opponent, p_mode, p_color, p_outcome) on conflict do nothing;

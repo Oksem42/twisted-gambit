@@ -47,7 +47,7 @@ const objectiveById = (id) => OBJECTIVES.find((o) => o.id === id);
 // ---------------------------------------------------------------- setup
 
 function newGame(twists = {}, rng = Math.random) {
-  const t = { hiddenQueen: false, traitor: false, objective: false, swap: false, mines: false, prophecy: false, shifter: false, gambler: false, powers: false, ...twists };
+  const t = { hiddenQueen: false, traitor: false, objective: false, swap: false, mines: false, prophecy: false, shifter: false, gambler: false, powers: false, history: false, ...twists };
   const s = {
     board: Array(64).fill(null), turn: W, twists: t, ep: null, nextId: 1,
     captured: { w: [], b: [] }, stats: { w: { promotions: 0 }, b: { promotions: 0 } },
@@ -58,7 +58,7 @@ function newGame(twists = {}, rng = Math.random) {
     prophecy: { w: null, b: null }, bonusPending: null, bonusNow: null, turns: { w: 0, b: 0 },
     coins: { w: 0, b: 0 }, lastSpin: null,
     powers: { w: [], b: [] }, seed: 1, walls: [], portals: { w: null, b: null }, bananas: { w: [], b: [] },
-    snaps: [], minigame: null, freePush: null, extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
+    snaps: [], minigame: null, freePush: null, armies: { w: null, b: null }, armyOffers: { w: [], b: [] }, extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
   };
   const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
   for (const c of [W, B]) {
@@ -70,6 +70,10 @@ function newGame(twists = {}, rng = Math.random) {
   if (t.powers) {
     s.seed = Math.floor(rng() * 4294967296) | 0;
     for (const c of [W, B]) for (let k = 0; k < 3; k++) s.powers[c].push({ id: drawPower(s, c), wait: 0 });
+  }
+  if (t.history) { // each player is offered 3 different armies
+    const ids = shuffle(Object.keys(ARMIES), rng);
+    s.armyOffers = { w: ids.slice(0, 3), b: ids.slice(3, 6) };
   }
   if (t.objective) {
     const ids = shuffle(OBJECTIVES.map((o) => o.id), rng);
@@ -89,6 +93,56 @@ function shuffle(arr, rng) {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+// ---------------------------------------------------------------- Historical Chess
+// Each army turns some of its pieces into special units (a "kind" on top of the normal piece type).
+const KINDS = {
+  legionary: { name: 'Legionary', base: 'P', desc: 'Pawn that can also step one square sideways.' },
+  ballista: { name: 'Ballista', base: 'R', desc: 'Moves like a rook, but captures only by firing over exactly one piece.' },
+  horsearcher: { name: 'Horse Archer', base: 'N', desc: 'Knight that can also move one square in any direction.' },
+  khan: { name: "Khan's Rider", base: 'P', desc: 'Pawn that can dash two squares from anywhere, not just its first move.' },
+  phalanx: { name: 'Phalanx', base: 'P', desc: 'Pawn that can also capture straight ahead.' },
+  strategos: { name: 'Strategos', base: 'K', desc: 'King that can dash two squares in a line (never through or out of check).' },
+  samurai: { name: 'Samurai', base: 'B', desc: 'Bishop that can also step one square straight.' },
+  ninja: { name: 'Ninja', base: 'N', desc: 'Knight that can also step one square diagonally.' },
+  berserker: { name: 'Berserker', base: 'R', desc: 'Rook that sails past one pawn like a longship, and can charge one square further after a capture.' },
+  chariot: { name: 'Chariot', base: 'N', desc: 'Replaces the knight: moves 1 to 3 squares straight, jumping over anything.' },
+  guard: { name: "Pharaoh's Guard", base: 'P', desc: "Pawn that can't be captured while it stands next to its king." },
+  cannon: { name: 'Cannon', base: 'B', desc: 'Replaces the bishop: moves like a rook, captures only by firing over exactly one piece.' },
+  crossbow: { name: 'Crossbowman', base: 'P', desc: 'Pawn that can also capture the piece two squares straight ahead, if the square between is empty.' },
+  bombard: { name: 'Great Bombard', base: 'R', desc: 'Rook that can also fire over a piece to destroy the enemy 2 squares away, without moving.' },
+  janissary: { name: 'Janissary', base: 'P', desc: 'Pawn that can capture any way forward: diagonally or straight ahead.' },
+  jaguar: { name: 'Jaguar Warrior', base: 'N', desc: 'Replaces the knight: pounces in a long L (3 squares, then 1).' },
+  eagle: { name: 'Eagle Warrior', base: 'B', desc: 'Bishop that can also step one square in any direction.' },
+  longbow: { name: 'Longbowman', base: 'B', desc: 'Bishop that can also shoot over a piece at the enemy 2 squares diagonally away, without moving.' },
+  templar: { name: 'Knight Templar', base: 'N', desc: "Knight that pawns can't capture." },
+  greekfire: { name: 'Greek Fire', base: 'Q', desc: 'Queen that can also burn an enemy right next to her without moving.' },
+  cataphract: { name: 'Cataphract', base: 'N', desc: "Armoured knight that pawns can't capture." },
+  raider: { name: 'Hun Raider', base: 'N', desc: 'Knight that can make two knight jumps in one turn (the first onto an empty square).' },
+  attila: { name: 'Attila', base: 'K', desc: "King that can also capture with a knight's leap." },
+};
+const ARMIES = {
+  rome: { name: 'Roman Legion', color: '#c0392b', era: 'c. 100 BC – AD 400', kinds: { P: 'legionary', R: 'ballista' } },
+  mongol: { name: 'Mongol Horde', color: '#c8962d', era: '13th century', kinds: { N: 'horsearcher', P: 'khan' } },
+  sparta: { name: 'Spartan Hoplites', color: '#b8642c', era: 'c. 500 BC', kinds: { P: 'phalanx', K: 'strategos' } },
+  samurai: { name: 'Samurai Japan', color: '#e0567a', era: '12th – 19th century', kinds: { B: 'samurai', N: 'ninja' } },
+  viking: { name: 'Viking Raiders', color: '#58a6d6', era: '8th – 11th century', kinds: { R: 'berserker' } },
+  egypt: { name: 'Ancient Egypt', color: '#d9b02c', era: 'c. 1500 BC', kinds: { N: 'chariot', P: 'guard' } },
+  china: { name: 'Ancient China', color: '#2fa37b', era: 'c. 200 BC', kinds: { B: 'cannon', P: 'crossbow' } },
+  ottoman: { name: 'Ottoman Empire', color: '#a61b35', era: '15th – 17th century', kinds: { R: 'bombard', P: 'janissary' } },
+  aztec: { name: 'Aztec Empire', color: '#1aa7a1', era: '14th – 16th century', kinds: { N: 'jaguar', B: 'eagle' } },
+  england: { name: 'Medieval England', color: '#3554a5', era: '14th – 15th century', kinds: { B: 'longbow', N: 'templar' } },
+  byzantium: { name: 'Byzantium', color: '#8e44ad', era: '7th – 12th century', kinds: { Q: 'greekfire', N: 'cataphract' } },
+  huns: { name: 'Huns', color: '#8b5e34', era: '5th century', kinds: { N: 'raider', K: 'attila' } },
+};
+/** Pick one of your 3 offered armies: your pieces of those types become its special units. */
+function setArmy(s, c, id) {
+  if (!s.twists.history || !s.armyOffers[c].includes(id)) return false;
+  for (const p of s.board) if (p && p.owner === c) delete p.kind;
+  for (const p of s.board) if (p && p.owner === c && ARMIES[id].kinds[p.type]) p.kind = ARMIES[id].kinds[p.type];
+  s.armies[c] = id;
+  return true;
 }
 
 /** Secret Queen: on top of the normal queen, the chosen pawn secretly becomes a second queen (still shown as a pawn). */
@@ -186,7 +240,7 @@ function attackers(board, target, by) {
   const out = [];
   const f0 = fileOf(target), r0 = rankOf(target);
   const at = (f, r) => (onBoard(f, r) ? board[sq(f, r)] : null);
-  const hit = (f, r, types) => { const p = at(f, r); if (p && p.owner === by && types.includes(p.type)) out.push(sq(f, r)); };
+  const hit = (f, r, types) => { const p = at(f, r); if (p && p.owner === by && !p.kind && types.includes(p.type)) out.push(sq(f, r)); };
   for (const df of [-1, 1]) hit(f0 + df, r0 - fwd(by), ['P']);
   for (const [df, dr] of KNIGHT) hit(f0 + df, r0 + dr, ['N', 'S']);
   for (const [df, dr] of KING) hit(f0 + df, r0 + dr, ['K']);
@@ -195,13 +249,17 @@ function attackers(board, target, by) {
       let f = f0 + df, r = r0 + dr;
       while (onBoard(f, r)) {
         const p = board[sq(f, r)];
-        if (p) { if (p.owner === by && types.includes(p.type)) out.push(sq(f, r)); break; }
+        if (p) { if (p.owner === by && !p.kind && types.includes(p.type)) out.push(sq(f, r)); break; }
         f += df; r += dr;
       }
     }
   };
   ray(ROOK, ['R', 'Q', 'S']);
   ray(BISHOP, ['B', 'Q', 'S']);
+  for (let i = 0; i < 64; i++) { // Historical Chess special pieces
+    const p = board[i];
+    if (p && p.kind && p.owner === by && kindAttacks(board, i, p).includes(target)) out.push(i);
+  }
   return out;
 }
 const isAttacked = (board, target, by) => attackers(board, target, by).length > 0;
@@ -243,6 +301,7 @@ function gen(board, from, type, ctrl, dir, ep = null, castlePiece = null) {
       }
     }
   };
+  const base = (type) => {
   switch (type) {
     case 'N': step(KNIGHT); break;
     case 'R': slide(ROOK); break;
@@ -281,13 +340,161 @@ function gen(board, from, type, ctrl, dir, ep = null, castlePiece = null) {
       break;
     }
   }
+  };
+  const pc = board[from];
+  const kind = pc && pc.kind && pc.type === type ? pc.kind : null;
+  if (!kind) base(type);
+  else { // Historical Chess: a special piece adds to (or replaces) its base piece's moves
+    const empty = (f, r) => onBoard(f, r) && !at(f, r);
+    const foeAt = (f, r) => { if (!onBoard(f, r)) return false; const t = at(f, r); return !!t && t.owner !== ctrl && t.type !== 'X'; };
+    const leap = (list) => { for (const [df, dr] of list) { const f = f0 + df, r = r0 + dr; if (empty(f, r)) add(f, r); else if (foeAt(f, r)) add(f, r, { capture: true }); } };
+    const quiet = (dirs) => { for (const [df, dr] of dirs) { let f = f0 + df, r = r0 + dr; while (empty(f, r)) { add(f, r); f += df; r += dr; } } };
+    const cannon = (dirs) => { // captures only by jumping over exactly one piece
+      for (const [df, dr] of dirs) {
+        let f = f0 + df, r = r0 + dr, screen = false;
+        while (onBoard(f, r)) {
+          if (at(f, r)) { if (screen) { if (foeAt(f, r)) add(f, r, { capture: true }); break; } screen = true; }
+          f += df; r += dr;
+        }
+      }
+    };
+    const shootOver = (dirs) => { for (const [df, dr] of dirs) if (onBoard(f0 + df, r0 + dr) && at(f0 + df, r0 + dr) && foeAt(f0 + 2 * df, r0 + 2 * dr)) add(f0 + 2 * df, r0 + 2 * dr, { capture: true, shoot: true }); };
+    const d = fwd(dir);
+    switch (kind) {
+      case 'legionary': base('P'); for (const df of [-1, 1]) if (empty(f0 + df, r0)) add(f0 + df, r0); break;
+      case 'khan': base('P'); if (r0 !== pawnRank(dir) && empty(f0, r0 + d) && empty(f0, r0 + 2 * d)) add(f0, r0 + 2 * d, { double: true }); break;
+      case 'phalanx': case 'janissary': base('P'); if (foeAt(f0, r0 + d)) add(f0, r0 + d, { capture: true }); break;
+      case 'crossbow': base('P'); if (empty(f0, r0 + d) && foeAt(f0, r0 + 2 * d)) add(f0, r0 + 2 * d, { capture: true }); break;
+      case 'guard': base('P'); break;
+      case 'ballista': case 'cannon': quiet(ROOK); cannon(ROOK); break;
+      case 'bombard': base('R'); shootOver(ROOK); break;
+      case 'longbow': base('B'); shootOver(BISHOP); break;
+      case 'greekfire': base('Q'); for (const [df, dr] of KING) if (foeAt(f0 + df, r0 + dr)) add(f0 + df, r0 + dr, { capture: true, shoot: true }); break;
+      case 'berserker': // sails past one pawn; after a capture it may charge on one more square
+        for (const [df, dr] of ROOK) {
+          let f = f0 + df, r = r0 + dr, passed = false;
+          while (onBoard(f, r)) {
+            const t = at(f, r);
+            if (!t) add(f, r);
+            else {
+              if (foeAt(f, r)) { add(f, r, { capture: true }); if (empty(f + df, r + dr)) add(f + df, r + dr, { capture: true, capSq: sq(f, r) }); }
+              if (!passed && t.type === 'P') passed = true; else break;
+            }
+            f += df; r += dr;
+          }
+        }
+        break;
+      case 'horsearcher': base('N'); step(KING); break;
+      case 'ninja': base('N'); step(BISHOP); break;
+      case 'samurai': base('B'); step(ROOK); break;
+      case 'eagle': base('B'); step(KING); break;
+      case 'jaguar': leap(CAMEL); break;
+      case 'chariot':
+        for (const [df, dr] of ROOK) for (let k = 1; k <= 3; k++) {
+          const f = f0 + df * k, r = r0 + dr * k;
+          if (!onBoard(f, r)) break;
+          if (empty(f, r)) add(f, r); else if (foeAt(f, r)) add(f, r, { capture: true });
+        }
+        break;
+      case 'templar': case 'cataphract': base('N'); break;
+      case 'raider': { // a second knight jump from an empty landing square
+        base('N');
+        const seen = new Set(out.map((m) => m.to));
+        for (const [a, b] of KNIGHT) {
+          const vf = f0 + a, vr = r0 + b;
+          if (!empty(vf, vr)) continue;
+          for (const [c2, d2] of KNIGHT) {
+            const f = vf + c2, r = vr + d2;
+            if (!onBoard(f, r) || sq(f, r) === from || seen.has(sq(f, r))) continue;
+            if (empty(f, r)) { seen.add(sq(f, r)); add(f, r, { via: sq(vf, vr) }); }
+            else if (foeAt(f, r)) { seen.add(sq(f, r)); add(f, r, { capture: true, via: sq(vf, vr) }); }
+          }
+        }
+        break;
+      }
+      case 'strategos': { // can dash two squares in a line, never through or out of check
+        base('K');
+        const foe = other(ctrl);
+        if (!isAttacked(board, from, foe)) for (const [df, dr] of KING) {
+          const mf = f0 + df, mr = r0 + dr;
+          if (empty(mf, mr) && empty(f0 + 2 * df, r0 + 2 * dr) && !isAttacked(board, sq(mf, mr), foe)) add(f0 + 2 * df, r0 + 2 * dr);
+        }
+        break;
+      }
+      case 'attila': base('K'); for (const [df, dr] of KNIGHT) if (foeAt(f0 + df, r0 + dr)) add(f0 + df, r0 + dr, { capture: true }); break;
+      default: base(type);
+    }
+  }
+  // Templar and Cataphract knights can't be taken by pawns; Egypt's pawns can't be taken while next to their king.
+  if (out.length && pc) return out.filter((m) => !(m.capture && !m.ep && immune(board, m.capSq != null ? m.capSq : m.to, pc)));
   return out;
 }
+const CAMEL = [[3, 1], [1, 3], [-1, 3], [-3, 1], [-3, -1], [-1, -3], [1, -3], [3, -1]];
+function immune(board, at, attacker) {
+  const v = board[at];
+  if (!v || !v.kind) return false;
+  if ((v.kind === 'templar' || v.kind === 'cataphract') && attacker.type === 'P') return true;
+  if (v.kind === 'guard') { const k = kingSq(board, v.owner); return k >= 0 && Math.max(Math.abs(fileOf(k) - fileOf(at)), Math.abs(rankOf(k) - rankOf(at))) === 1; }
+  return false;
+}
+/** Every square a Historical Chess special piece attacks (for check, castling and so on). */
+function kindAttacks(board, from, p) {
+  const by = p.owner, f0 = fileOf(from), r0 = rankOf(from), out = [];
+  const add = (f, r) => { if (onBoard(f, r)) out.push(sq(f, r)); };
+  const steps = (list) => list.forEach(([df, dr]) => add(f0 + df, r0 + dr));
+  const rays = (dirs, passPawn) => {
+    for (const [df, dr] of dirs) {
+      let f = f0 + df, r = r0 + dr, passed = false;
+      while (onBoard(f, r)) {
+        out.push(sq(f, r));
+        const t = board[sq(f, r)];
+        if (t) { if (passPawn && !passed && t.type === 'P') passed = true; else break; }
+        f += df; r += dr;
+      }
+    }
+  };
+  const cannonAtt = (dirs) => {
+    for (const [df, dr] of dirs) {
+      let f = f0 + df, r = r0 + dr, screen = false;
+      while (onBoard(f, r)) {
+        const t = board[sq(f, r)];
+        if (screen) { out.push(sq(f, r)); if (t) break; } else if (t) screen = true;
+        f += df; r += dr;
+      }
+    }
+  };
+  const shot2 = (dirs) => dirs.forEach(([df, dr]) => { if (onBoard(f0 + df, r0 + dr) && board[sq(f0 + df, r0 + dr)]) add(f0 + 2 * df, r0 + 2 * dr); });
+  const d = fwd(by), pawnHits = () => { add(f0 - 1, r0 + d); add(f0 + 1, r0 + d); };
+  switch (p.kind) {
+    case 'legionary': case 'khan': case 'guard': pawnHits(); break;
+    case 'phalanx': case 'janissary': pawnHits(); add(f0, r0 + d); break;
+    case 'crossbow': pawnHits(); if (onBoard(f0, r0 + d) && !board[sq(f0, r0 + d)]) add(f0, r0 + 2 * d); break;
+    case 'ballista': case 'cannon': cannonAtt(ROOK); break;
+    case 'bombard': rays(ROOK); shot2(ROOK); break;
+    case 'berserker': rays(ROOK, true); break;
+    case 'longbow': rays(BISHOP); shot2(BISHOP); break;
+    case 'greekfire': rays(ROOK); rays(BISHOP); break;
+    case 'horsearcher': steps(KNIGHT); steps(KING); break;
+    case 'ninja': steps(KNIGHT); steps(BISHOP); break;
+    case 'samurai': rays(BISHOP); steps(ROOK); break;
+    case 'eagle': rays(BISHOP); steps(KING); break;
+    case 'jaguar': steps(CAMEL); break;
+    case 'chariot': ROOK.forEach(([df, dr]) => { for (let k = 1; k <= 3; k++) add(f0 + df * k, r0 + dr * k); }); break;
+    case 'templar': case 'cataphract': steps(KNIGHT); break;
+    case 'raider': steps(KNIGHT); KNIGHT.forEach(([a, b]) => { const vf = f0 + a, vr = r0 + b; if (onBoard(vf, vr) && !board[sq(vf, vr)]) KNIGHT.forEach(([c2, e2]) => add(vf + c2, vr + e2)); }); break;
+    case 'strategos': steps(KING); break;
+    case 'attila': steps(KING); steps(KNIGHT); break;
+  }
+  return out;
+}
+
 
 /** Board after a move, for legality testing only (identity of pieces unchanged). */
 function simulate(board, m) {
   const b = board.slice();
   const p = b[m.from];
+  if (m.shoot) { b[m.to] = null; return b; } // a shot: the shooter stays put
+  if (m.capSq != null) b[m.capSq] = null; // a charge: the victim is passed through
   if (m.ep) b[m.to - 8 * fwd(p.owner)] = null;
   b[m.to] = p;
   b[m.from] = null;
@@ -318,6 +525,7 @@ function legalMoves(s, from, opts = {}) {
   return moves.filter((m) => {
     const t = s.board[m.to];
     if (t && t.type === 'K') return false; // kings are never captured
+    if (m.capSq != null && s.board[m.capSq] && s.board[m.capSq].type === 'K') return false;
     if (s.holes.length && p.type === 'K' && !opts.traitor) { // kings never walk into a hole, nor castle across one
       if (s.holes.includes(m.to)) return false;
       if (m.castle && s.holes.some((h) => rankOf(h) === rankOf(m.from) && (m.castle === 'K' ? fileOf(h) >= 5 && fileOf(h) <= 6 : fileOf(h) >= 1 && fileOf(h) <= 3))) return false;
@@ -398,7 +606,14 @@ function applyMove(s, m, ctrl, promo) {
     const ok = gen(b, m.from, p.shown, ctrl, p.owner).some((x) => x.to === m.to);
     if (!ok) { p.shown = p.type; revealed = true; }
   }
-  const capSq = m.ep ? m.to - 8 * fwd(p.owner) : m.to;
+  if (m.shoot) { // fired, burned or shot: the target is gone and the shooter doesn't move
+    const target = b[m.to];
+    if (target) { s.captured[ctrl].push({ type: target.type, by: p.type, owner: target.owner }); b[m.to] = null; }
+    s.ep = null; s.halfmove = 0; s.lastExplosion = null;
+    s.lastMove = { from: m.from, to: m.to, shot: true };
+    return { text: `${p.type === 'P' ? '' : p.type}${sqName(m.from)}✶${sqName(m.to)}`, boom: '' };
+  }
+  const capSq = m.ep ? m.to - 8 * fwd(p.owner) : m.capSq != null ? m.capSq : m.to;
   const victim = b[capSq];
   if (victim) {
     s.captured[ctrl].push({ type: victim.type, by: p.type, owner: victim.owner });
@@ -421,7 +636,7 @@ function applyMove(s, m, ctrl, promo) {
   s.halfmove = wasPawn || victim ? 0 : s.halfmove + 1;
   let promoted = false;
   if (rankOf(m.to) === lastRank(p.owner)) {
-    if (p.type === 'P') { p.type = PROMOTIONS.includes(promo) ? promo : 'Q'; promoted = true; s.stats[p.owner].promotions++; }
+    if (p.type === 'P') { p.type = PROMOTIONS.includes(promo) ? promo : 'Q'; promoted = true; s.stats[p.owner].promotions++; delete p.kind; }
     if (p.shown === 'P') { if (!promoted) revealed = true; p.shown = p.type; }
   }
   if (victim && s.shifter[p.owner] === p.id && victim.type !== 'K') {
@@ -497,7 +712,8 @@ function recordStart(s) {
 
 function makeMove(s, move) {
   const me = s.turn, foe = other(me);
-  const legal = legalMoves(s, move.from, { traitor: !!move.traitor }).find((m) => m.to === move.to);
+  const legal = legalMoves(s, move.from, { traitor: !!move.traitor })
+    .find((m) => m.to === move.to && !!m.shoot === !!move.shoot && (m.capSq == null ? null : m.capSq) === (move.capSq == null ? null : move.capSq));
   if (!legal) throw new Error('Illegal move');
   recordStart(s);
   pushSnap(s);
@@ -1202,6 +1418,6 @@ globalThis.TGEngine = {
   W, B, other, FILES, sq, fileOf, rankOf, sqName, PIECE_NAME, PIECE_VALUE, PROMOTIONS, OBJECTIVES, objectiveById,
   newGame, prophecyReady, prophecyWait, PROPHECY_RECHARGE, setHiddenQueen, setTraitor, toggleMine, setMines, setShifter, MINES, findById, legalMoves, hasAnyMove, canSwap, inCheck, kingSq, makeMove, doSwap,
   POWERS, POWER_RECHARGE, powerAt, powerSlots, claimExtra, powerOptions, usePower, finishMinigame, freePushOptions, freePush,
-  attackers, PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
+  ARMIES, KINDS, setArmy, attackers, PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
 };
 })();

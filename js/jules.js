@@ -603,6 +603,7 @@ function scoreAction(G, botColor, apply, depth) {
 function chooseAction(G, opts = {}) {
   const botColor = G.turn, ms = Math.max(150, opts.ms || 1500);
   if (G.twists.gambler) return gambleChoose(G, ms);
+  if (G.twists.history) return historyChoose(G, ms);
   const S = fromGame(G, botColor);
   const keys = legalKeys(G);
   const all = [];
@@ -706,6 +707,32 @@ function pickPush(G) {
   return best;
 }
 
+// ---------------------------------------------------------------- Historical Chess
+// Special pieces have moves Jules's fast search doesn't model, so every real legal move (shots and charges
+// included) is tried with the real rules and searched further, deeper each round while time allows.
+const ARMY_RANK = ['byzantium', 'ottoman', 'huns', 'mongol', 'samurai', 'china', 'england', 'rome', 'aztec', 'egypt', 'viking', 'sparta'];
+function historyChoose(G, ms) {
+  const c = G.turn, moves = [];
+  G.board.forEach((p, i) => { if (p && p.owner === c) for (const m of E.legalMoves(G, i)) moves.push(m); });
+  if (!moves.length) return null;
+  const toAct = (m) => ({ from: m.from, to: m.to, promo: m.promo ? 'Q' : undefined, shoot: m.shoot || undefined, capSq: m.capSq != null ? m.capSq : undefined });
+  deadline = Date.now() + ms;
+  let done = null;
+  try {
+    for (let depth = 0; depth <= 6; depth++) {
+      const t0 = Date.now();
+      let bs = -INF, bm = null;
+      for (const m of moves) {
+        const sc = scoreAction(G, c, (g) => E.makeMove(g, toAct(m)), depth);
+        if (sc > bs) { bs = sc; bm = m; }
+      }
+      done = bm;
+      if (Math.abs(bs) >= WIN - 500 || Date.now() + (Date.now() - t0) * 4 > deadline) break;
+    }
+  } catch (e) { if (e !== STOP) throw e; }
+  return { type: 'move', move: toAct(done || moves[0]) };
+}
+
 /** Secret setup, chosen on purpose. */
 function setup(s, c) {
   const home = c === E.W ? 1 : 6, enemyMinor = c === E.W ? 5 : 2; // pawn rank; the rank enemy knights develop to
@@ -717,6 +744,7 @@ function setup(s, c) {
   }
   if (s.twists.shifter) E.setShifter(s, c, E.sq(4, home)); // a centre pawn: every capture upgrades it
   if (s.twists.mines) E.setMines(s, c, [E.sq(2, enemyMinor), E.sq(5, enemyMinor)]); // c3 and f3 (or c6/f6)
+  if (s.twists.history) E.setArmy(s, c, s.armyOffers[c].slice().sort((a, b) => ARMY_RANK.indexOf(a) - ARMY_RANK.indexOf(b))[0]);
 }
 
 /** Jules accepts a draw only when it's worse off. */

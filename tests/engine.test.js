@@ -568,6 +568,49 @@ test('the Snake piece moves like a king, a queen and a knight', () => {
   ok(E.inCheck(k.board, 'b'), 'a Snake gives check with a knight jump');
 });
 
+// ------------------------------------------------ Historical Chess
+const HC = { history: true };
+const army = (map, turn, kinds) => { const s = position(map, turn, HC); for (const [k, kind] of Object.entries(kinds)) s.board[S(k)].kind = kind; return s; };
+test('each player is offered 3 different armies, and picking one makes its special units', () => {
+  const s = E.newGame(HC);
+  eq(s.armyOffers.w.length, 3); eq(s.armyOffers.b.length, 3);
+  ok(!s.armyOffers.w.some((a) => s.armyOffers.b.includes(a)), 'no army offered to both');
+  ok(!E.setArmy(s, 'w', s.armyOffers.b[0]), 'can only pick your own offer');
+  const id = s.armyOffers.w[0];
+  ok(E.setArmy(s, 'w', id));
+  const kinds = Object.values(E.ARMIES[id].kinds);
+  ok(s.board.some((p) => p && p.owner === 'w' && kinds.includes(p.kind)), 'special units on the board');
+});
+test('ballista and cannon capture only by firing over one piece; that also gives check', () => {
+  let s = army({ e1: 'wK', h8: 'bK', a1: 'wR', a4: 'bN', a6: 'bP' }, 'w', { a1: 'ballista' });
+  eq(targets(s, 'a1'), 'a2,a3,a6,b1,c1,d1');
+  s = army({ e1: 'wK', e8: 'bK', e4: 'wB', e6: 'wP' }, 'b', { e4: 'cannon' });
+  ok(E.inCheck(s.board, 'b'), 'cannon checks over a screen');
+});
+test('bombard and longbow shoot without moving; greek fire burns next to her', () => {
+  let s = army({ e1: 'wK', h8: 'bK', a1: 'wR', a2: 'wP', a3: 'bN' }, 'w', { a1: 'bombard' });
+  mv(s, 'a1', 'a3', { shoot: true });
+  eq(s.board[S('a1')].type, 'R'); eq(s.board[S('a3')], null);
+  s = army({ e1: 'wK', h8: 'bK', d1: 'wQ', d2: 'bN' }, 'w', { d1: 'greekfire' });
+  mv(s, 'd1', 'd2', { shoot: true });
+  eq(s.board[S('d1')].type, 'Q'); eq(s.board[S('d2')], null);
+});
+test('pawns cannot capture templars; guards next to their king are safe', () => {
+  let s = army({ e1: 'wK', h8: 'bK', d3: 'wN', e2: 'wP', c4: 'bP' }, 'b', { d3: 'templar' });
+  ok(!E.legalMoves(s, S('c4')).some((m) => m.to === S('d3')), 'pawn cannot take the templar');
+  s = army({ e1: 'wK', h8: 'bK', e2: 'wP', d3: 'bP' }, 'b', { e2: 'guard' });
+  ok(!E.legalMoves(s, S('d3')).some((m) => m.to === S('e2')), 'guard next to its king is safe');
+});
+test('raiders jump twice, strategos dashes, berserkers charge', () => {
+  let s = army({ e1: 'wK', h8: 'bK', b1: 'wN' }, 'w', { b1: 'raider' });
+  ok(E.legalMoves(s, S('b1')).some((m) => m.to === S('d5') && m.via != null), 'b1 → c3 → d5');
+  s = army({ e1: 'wK', h8: 'bK' }, 'w', { e1: 'strategos' });
+  ok(E.legalMoves(s, S('e1')).some((m) => m.to === S('e3')), 'king dashes two');
+  s = army({ e1: 'wK', h8: 'bK', a1: 'wR', a5: 'bN' }, 'w', { a1: 'berserker' });
+  mv(s, 'a1', 'a6', { capSq: S('a5') });
+  eq(s.board[S('a6')].type, 'R'); eq(s.board[S('a5')], null);
+});
+
 globalThis.TGTestResults = results;
 
 // Node runner

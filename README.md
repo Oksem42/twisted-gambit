@@ -14,6 +14,7 @@ Chess with secrets. Pick a game mode, then play a friend on the same device (pas
 | **Prophecy** | After your move, secretly predict your opponent's reply. If they play exactly that, your next turn is a double move (lost if the first move gives check). Recharges 5 turns after each use. |
 | **Shapeshifter** | Secretly pick one of your pieces. Each time it captures, it becomes the piece it captured, but keeps its old look until it moves in a way that look couldn't, or gives check. |
 | **Gambler's Gambit** | Every capture spins a wheel, with odds based on piece value. The winner takes the other piece, and only the king always wins. Earn coins and spend your turn buying new pieces in the shop. If a lost spin exposes your king, you move again. |
+| **Historical Chess** | Each player is offered 3 different historical armies (Roman Legion, Mongol Horde, Samurai Japan, Vikings, Ottomans and more) and picks one. Each army's special units move in their own way: cannons fire over pieces, longbows and bombards shoot without moving, chariots jump, raiders hop twice. |
 | **"Regular chess"** | chess but normal |
 
 ## Base rules
@@ -55,7 +56,7 @@ Players can sign in with a **username and password** (sidebar, bottom). Online g
 One-time setup in the Supabase project (the same one used for online play):
 
 1. **SQL Editor → New query**: paste all of `supabase-accounts.sql` and click **Run**. (Safe to run again.)
-   Then run `supabase-elo.sql` and `supabase-safety.sql` too (rating rules, the rating floor, blocking and reporting). Reports appear in **Table Editor → gg_player_reports**.
+   Then run `supabase-elo.sql`, `supabase-safety.sql` and `supabase-modes.sql` too (rating rules, the rating floor, blocking and reporting). Reports appear in **Table Editor → gg_player_reports**.
 2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email", then **Save**. Accounts use made-up addresses like `name@players.gerasimos-gambit.com`, which are never emailed.
 
 3. **Friends and achievements:** also run all of `supabase-social.sql` the same way (after `supabase-accounts.sql`).

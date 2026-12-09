@@ -11,6 +11,7 @@ function setup(s, c, rng = Math.random) {
   if (s.twists.hiddenQueen) E.setHiddenQueen(s, c, pick(own().filter(([p]) => p.type === 'P'), rng)[1]);
   if (s.twists.traitor) E.setTraitor(s, c, pick(enemy().filter(([p]) => p.type !== 'K'), rng)[1]);
   if (s.twists.shifter) E.setShifter(s, c, pick(own().filter(([p]) => p.type !== 'K'), rng)[1]);
+  if (s.twists.history) E.setArmy(s, c, pick(s.armyOffers[c], rng));
   if (s.twists.mines) {
     const half = [];
     for (let i = 0; i < 64; i++) if (c === E.W ? E.rankOf(i) >= 4 : E.rankOf(i) <= 3) half.push(i);
@@ -56,7 +57,7 @@ function chooseAction(s, rng = Math.random) {
   const choice = pick(options, rng);
   if (choice.type !== 'move') return choice;
 
-  const move = { from: choice.move.from, to: choice.move.to, traitor: !!choice.move.traitor };
+  const move = { from: choice.move.from, to: choice.move.to, traitor: !!choice.move.traitor, shoot: choice.move.shoot || undefined, capSq: choice.move.capSq != null ? choice.move.capSq : undefined };
   if (choice.move.promo) move.promo = pick(E.PROMOTIONS, rng);
   // Prophecy: foresee the reply after this move.
   if (E.prophecyReady(s, me) && s.bonusPending !== me && s.bonusNow !== me && rng() < 0.5) {

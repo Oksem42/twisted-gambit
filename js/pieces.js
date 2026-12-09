@@ -63,15 +63,48 @@ const STYLE = {
   b: { fill: '#565351', stroke: '#1b1a19', accent: '#b0adaa' },
 };
 
+// Historical Chess units: army-coloured gear drawn over the normal piece (crests, horns, helmets, guns, bows…).
+// "c" = the army colour; "s" = the outline colour.
+const GEAR = {
+  legionary: '<path fill="c" d="M36 24 C37 9 63 9 64 24 L59 25 C57 15 43 15 41 25 Z"/><rect fill="c" x="58" y="50" width="13" height="20" rx="3"/>',
+  khan: '<path fill="c" d="M35 27 Q50 9 65 27 L63 31 Q50 21 37 31 Z"/><circle fill="c" cx="50" cy="12" r="3.5"/>',
+  phalanx: '<path fill="none" stroke-width="3.6" d="M28 84 V14"/><path fill="c" d="M28 6 L33 16 H23 Z"/><circle fill="c" cx="62" cy="58" r="11"/><circle fill="none" cx="62" cy="58" r="5"/>',
+  crossbow: '<path fill="none" stroke-width="4" d="M28 52 Q50 38 72 52"/><path fill="c" d="M47 40 H53 V64 H47 Z"/><path fill="none" stroke-width="2" d="M28 52 H72"/>',
+  janissary: '<path fill="c" d="M39 24 L44 2 H56 L61 24 Z"/><path fill="none" stroke-width="2.4" d="M44 10 H56"/>',
+  guard: '<circle fill="none" stroke-width="3.4" cx="50" cy="56" r="4.5"/><path fill="none" stroke-width="3.4" d="M50 61 V72 M44 64 H56"/><path fill="c" d="M36 22 Q50 8 64 22 L64 30 Q50 22 36 30 Z"/>',
+  ballista: '<path fill="none" stroke-width="5" d="M18 34 Q50 12 82 34"/><path fill="c" d="M47 6 L53 6 L53 30 L47 30 Z"/><path fill="c" d="M50 0 L56 9 H44 Z"/>',
+  berserker: '<path fill="c" d="M30 22 C16 18 12 6 18 -2 C20 10 28 14 36 16 Z"/><path fill="c" d="M70 22 C84 18 88 6 82 -2 C80 10 72 14 64 16 Z"/>',
+  bombard: '<rect fill="c" x="52" y="38" width="38" height="13" rx="5"/><circle fill="#1b1a19" stroke="none" cx="88" cy="44.5" r="3.2"/><circle fill="c" cx="56" cy="60" r="7"/>',
+  horsearcher: '<path fill="none" stroke="c" stroke-width="4.5" d="M84 30 Q98 52 84 76"/><path fill="none" stroke-width="1.6" d="M84 30 V76"/><path fill="c" d="M30 22 L38 10 L44 22 Z"/>',
+  ninja: '<path fill="#1b1a19" d="M33 27 L70 21 L72 33 L35 39 Z"/><circle fill="c" stroke="none" cx="43" cy="32" r="2.8"/><path fill="c" d="M72 25 L88 17 L84 29 Z"/>',
+  chariot: '<circle fill="c" cx="74" cy="72" r="13"/><circle fill="none" cx="74" cy="72" r="4"/><path fill="none" stroke-width="2.4" d="M74 59 V85 M61 72 H87 M65 63 L83 81 M83 63 L65 81"/>',
+  jaguar: '<path fill="c" d="M46 20 L50 6 L57 18 Z"/><path fill="c" d="M58 19 L66 8 L68 22 Z"/><circle fill="#1b1a19" stroke="none" cx="62" cy="44" r="3"/><circle fill="#1b1a19" stroke="none" cx="70" cy="56" r="3"/><circle fill="#1b1a19" stroke="none" cx="56" cy="60" r="2.6"/>',
+  templar: '<rect fill="#fff" x="49" y="44" width="22" height="24" rx="3"/><path fill="none" stroke="c" stroke-width="5" d="M60 47 V65 M52 54 H68"/>',
+  cataphract: '<path fill="c" d="M46 18 C52 2 66 4 70 12 C62 10 56 14 52 22 Z"/><path fill="none" stroke="c" stroke-width="2.6" d="M54 46 Q60 50 66 46 M52 54 Q60 58 68 54 M52 62 Q60 66 68 62"/>',
+  raider: '<path fill="none" stroke="c" stroke-width="4" d="M2 36 H18 M-2 48 H16 M2 60 H18"/><path fill="c" d="M40 18 L46 6 L52 18 Z"/>',
+  samurai: '<path fill="c" d="M32 14 L50 30 L68 14 L64 11 L50 22 L36 11 Z"/><circle fill="c" cx="50" cy="26" r="4"/>',
+  eagle: '<path fill="c" d="M33 42 C15 36 7 22 9 10 C17 22 25 28 36 33 Z"/><path fill="c" d="M67 42 C85 36 93 22 91 10 C83 22 75 28 64 33 Z"/>',
+  longbow: '<path fill="none" stroke="c" stroke-width="4.5" d="M80 14 Q98 40 80 66"/><path fill="none" stroke-width="1.6" d="M80 14 V66"/><path fill="none" stroke-width="2.2" d="M64 40 H92"/><path fill="c" d="M94 40 L86 35 V45 Z"/>',
+  cannon: '<rect fill="c" x="20" y="44" width="60" height="12" rx="5"/><circle fill="#1b1a19" stroke="none" cx="78" cy="50" r="3"/>',
+  greekfire: '<path fill="#ff8a1e" d="M50 -2 C62 8 60 14 56 18 C64 14 66 6 64 2 C74 12 70 26 60 30 H40 C30 26 28 14 36 6 C36 14 40 16 44 18 C40 10 44 4 50 -2 Z"/><path fill="#ffd34d" stroke="none" d="M50 10 C56 16 56 22 52 26 H48 C44 22 45 16 50 10 Z"/>',
+  strategos: '<path fill="c" d="M30 22 C34 4 66 4 70 22 C62 14 38 14 30 22 Z"/><path fill="none" stroke="c" stroke-width="3" d="M50 6 V-2"/>',
+  attila: '<path fill="c" d="M28 30 C18 24 16 12 22 4 C24 14 30 20 36 24 Z"/><path fill="c" d="M72 30 C82 24 84 12 78 4 C76 14 70 20 64 24 Z"/>',
+};
+const ARMY_COLOR = {};
+for (const a of Object.values((globalThis.TGEngine && globalThis.TGEngine.ARMIES) || {})) for (const k of Object.values(a.kinds)) ARMY_COLOR[k] = a.color;
+
 const cache = {};
-function pieceSVG(type, color) {
-  const key = type + color;
+function pieceSVG(type, color, kind) {
+  const key = type + color + (kind || '');
   if (cache[key]) return cache[key];
   const s = STYLE[color];
-  cache[key] = `<svg class="piece-svg" viewBox="0 0 100 100" aria-hidden="true">
+  const gear = kind && GEAR[kind] ? `<g class="gear" stroke="${s.stroke}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${GEAR[kind]
+    .replace(/fill="c"/g, `fill="${ARMY_COLOR[kind] || '#c8962d'}"`).replace(/stroke="c"/g, `stroke="${ARMY_COLOR[kind] || '#c8962d'}"`)}
+    <rect x="27" y="79" width="46" height="5" rx="2" fill="${ARMY_COLOR[kind] || '#c8962d'}" stroke="none"/></g>` : '';
+  cache[key] = `<svg class="piece-svg" viewBox="0 0 100 100" aria-hidden="true"${gear ? ' style="overflow:visible"' : ''}>
     <g fill="${s.fill}" stroke="${s.stroke}" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round">${SHAPES[type]
       .replace(/class="d"/g, `fill="none" stroke="${s.accent}" stroke-width="3"`)
-      .replace(/class="f"/g, `fill="${s.stroke === '#302e2c' ? '#302e2c' : s.accent}" stroke="none"`)}</g></svg>`;
+      .replace(/class="f"/g, `fill="${s.stroke === '#302e2c' ? '#302e2c' : s.accent}" stroke="none"`)}</g>${gear}</svg>`;
   return cache[key];
 }
 
