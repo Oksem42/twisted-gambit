@@ -139,6 +139,10 @@ async function myAchievements() {
   return data || [];
 }
 const award = (codes) => (profile && codes.length ? call('gg_award', { p_codes: codes }).catch(() => {}) : Promise.resolve());
+const blockPlayer = (username) => call('gg_block', { p_username: username });
+const unblockPlayer = (username) => call('gg_unblock', { p_username: username });
+const myBlocks = () => (profile ? call('gg_my_blocks').catch(() => []) : Promise.resolve([]));
+const reportPlayer = (username, reason, note, game) => call('gg_report_player', { p_username: username, p_reason: reason, p_note: note || '', p_game: game || '' });
 const inviteDone = (id) => call('gg_invite_done', { p_id: id }).catch(() => {});
 
 async function ratingOf(uid, mode) {
@@ -150,7 +154,7 @@ async function ratingOf(uid, mode) {
 
 globalThis.TGAccounts = {
   NAME_RE, init, signUp, signIn, signOut, report, gameResult, reportBot, getProfile, ratingOf, leaderboard,
-  friendsList, addFriend, respondFriend, removeFriend, ping, invite, inviteDone, myAchievements, award,
+  friendsList, addFriend, respondFriend, removeFriend, ping, invite, inviteDone, myAchievements, award, blockPlayer, unblockPlayer, myBlocks, reportPlayer,
   onChange: (f) => listeners.push(f),
   me: () => profile,
   rating: (mode) => (ratings[mode] ? ratings[mode].rating : 1200),

@@ -87,7 +87,7 @@ const others = (link) => Object.entries(link.ch.presenceState() || {}).filter(([
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A two-player connection with the same shape the game uses for PeerJS: open, send, on('open'|'data'|'close'), close. */
-function makeConn(link, partner, key) {
+function makeConn(link, partner, key, keepLink = false) {
   const conn = emitter({ open: true, partner });
   let sq = Promise.resolve(), rq = Promise.resolve(), gone = null;
   conn.send = (obj) => {
@@ -104,7 +104,7 @@ function makeConn(link, partner, key) {
     conn.open = false;
     clearTimeout(gone);
     conn.emit('close');
-    link.destroy();
+    if (!keepLink) link.destroy(); // a host keeps its channel open, so the guest can come back
   };
   return conn;
 }
@@ -118,9 +118,13 @@ async function host(code) {
     l.ch.on('broadcast', { event: 'm' }, async ({ payload: p }) => {
       if (!p || p.to !== l.cid) return;
       if (p.hello) {
-        if (conn && conn.open) { l.send({ to: p.from, busy: true }); return; }
+        if (conn && conn.open) {
+          const stillHere = Object.keys(l.ch.presenceState() || {}).includes(conn.partner);
+          if (stillHere) { l.send({ to: p.from, busy: true }); return; }
+          conn.close(); // the old partner already left: let the newcomer (usually them, coming back) in right away
+        }
         try {
-          conn = makeConn(l, p.from, await derive(kp, p.pub));
+          conn = makeConn(l, p.from, await derive(kp, p.pub), true);
           l.send({ to: p.from, welcome: true, pub });
           h.emit('connection', conn);
           setTimeout(() => conn.emit('open'));

@@ -139,6 +139,8 @@ function makeCode() {
 }
 function netTeardown() {
   ui.flashLobby = '';
+  forgetActive();
+  clearTimeout(reconnectTimer);
   const n = ui.net;
   ui.net = null;
   ui.online = false;
@@ -174,7 +176,7 @@ function peerHost(mode, code = makeCode()) {
   peer.on('error', (err) => netError(n, err));
 }
 function acceptConn(n, conn) {
-  if (ui.net !== n || ui.online || (n.conn && n.conn.open)) {
+  if (ui.net !== n || (ui.online && n.status !== 'reconnecting') || (n.conn && n.conn.open)) {
     conn.on('open', () => { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 300); });
     return;
   }
@@ -286,13 +288,14 @@ function bindConn(n, conn) {
   conn.on('open', () => {
     if (ui.net !== n) return;
     n.status = 'connected';
-    send({ t: 'hello', name: onlineName(n.role === 'host' ? 'Host' : 'Guest'), uid: Acc.me() ? Acc.me().id : null });
+    send({ t: 'hello', name: onlineName(n.role === 'host' ? 'Host' : 'Guest'), uid: Acc.me() ? Acc.me().id : null, resume: ui.online && G.gid ? G.gid : undefined });
     refresh();
   });
   conn.on('data', (data) => { if (ui.net === n) onNet(typeof data === 'string' ? JSON.parse(data) : data); });
   conn.on('close', () => {
     if (ui.net !== n) return;
     if (n.onEarlyClose && !ui.online) return n.onEarlyClose();
+    if (ui.online && (ui.phase === 'play' || ui.phase === 'secret') && n.via === 'relay') return beginReconnect(n); // try to get the game back
     n.status = 'closed'; stopClock(); refresh();
   });
 }
@@ -317,7 +320,17 @@ const sendAct = (a) => { if (ui.online) send({ t: 'act', a }); };
 function onNet(m) {
   const n = ui.net;
   if (m.t === 'busy') { if (n.onEarlyClose && !ui.online) n.onEarlyClose(); return; }
+  if (m.t === 'hello' && ui.online) { // someone came back mid-game: only the same game may continue
+    if (!m.resume || m.resume !== G.gid) { try { n.conn.close(); } catch { /* gone */ } return; }
+    send({ t: 'sync', G, clock: { w: ui.clock.w, b: ui.clock.b }, ready: ui.ready });
+    return;
+  }
+  if (m.t === 'sync' && ui.online && m.G && m.G.gid === G.gid) return finishReconnect(m);
   if (m.t === 'hello') {
+    if (Acc.me() && typeof m.uid === 'string' && blockedIds.has(m.uid)) { // matched with someone you blocked: find someone else
+      try { n.conn.close(); } catch { /* gone */ }
+      return;
+    }
     n.oppName = String(m.name || 'Opponent').slice(0, 16);
     n.oppUid = typeof m.uid === 'string' ? m.uid : null;
     if (n.role === 'host') startOnlineGame(n.mode);
@@ -446,6 +459,94 @@ function applyRemote(a) {
     ui.flash = `Sync problem: ${e.message}`;
   }
   render();
+}
+
+// ---------------------------------------------------------------- reconnecting
+// While an online game runs, it's saved in this browser. If the connection drops, the guest keeps trying to rejoin
+// and the host keeps its channel open for 2 minutes; after a reload, a Rejoin prompt brings the game back.
+// When both are back, each sends its copy of the game and both continue from the one that's further along.
+const RECONNECT_MS = 120000, ACTIVE_MAX_AGE = 10 * 60 * 1000;
+let reconnectTimer = null, lastSaved = '';
+function saveActive() {
+  const n = ui.net;
+  if (!ui.online || !n || n.via !== 'relay' || !(ui.phase === 'play' || ui.phase === 'secret') || !G.gid || (G.result)) return;
+  const key = `${G.gid}:${G.ply}:${G.history.length}:${ui.phase}:${n.status}`;
+  if (key === lastSaved) return;
+  lastSaved = key;
+  tick();
+  store.set('active', {
+    code: n.code, role: n.role, myColor: n.myColor, mode: ui.gameMode, oppName: n.oppName, oppUid: n.oppUid || null,
+    names: ui.names, uids: ui.uids || {}, G, clock: { w: ui.clock.w, b: ui.clock.b }, ready: ui.ready, phase: ui.phase, savedAt: Date.now(),
+  });
+}
+function forgetActive() { lastSaved = ''; store.set('active', null); }
+function beginReconnect(n) {
+  n.status = 'reconnecting';
+  n.conn = null;
+  n.reconnectUntil = Date.now() + RECONNECT_MS;
+  stopClock();
+  clearTimeout(reconnectTimer);
+  render();
+  const giveUp = () => { if (ui.net === n && n.status === 'reconnecting') { n.status = 'closed'; forgetActive(); refresh(); } };
+  if (n.role === 'host') { reconnectTimer = setTimeout(giveUp, RECONNECT_MS); return; } // the host waits for the guest to come back
+  const retry = () => {
+    if (ui.net !== n || n.status !== 'reconnecting') return;
+    if (Date.now() > n.reconnectUntil) return giveUp();
+    Relay.join(n.code).then((conn) => {
+      if (ui.net !== n || n.status !== 'reconnecting') return conn.close();
+      n.peer = { destroy: () => conn.close() };
+      bindConn(n, conn);
+    }).catch(() => { reconnectTimer = setTimeout(retry, 3000); });
+  };
+  reconnectTimer = setTimeout(retry, 1500);
+}
+/** Both sides are back: continue from whichever copy of the game is further along. */
+function finishReconnect(m) {
+  const n = ui.net;
+  const theirs = m.G, ahead = theirs.ply > G.ply || (theirs.ply === G.ply && theirs.history.length > G.history.length);
+  if (ahead) { G = theirs; ui.clock.w = m.clock.w; ui.clock.b = m.clock.b; if (m.ready) ui.ready = { ...ui.ready, ...m.ready }; }
+  clearTimeout(reconnectTimer);
+  n.status = 'connected';
+  cancelSpin();
+  if (G.result) return gameOver();
+  if (ui.phase === 'secret') checkReady();
+  if (ui.phase === 'play') startClock(G.turn);
+  render();
+  if (G.minigame && !ui.mg) startMinigameUI();
+}
+/** After a reload: put the saved game back on the board and reconnect. */
+function resumeOnline(s) {
+  showGame();
+  closeModal();
+  cancelSpin();
+  resetTransient();
+  G = s.G;
+  Object.assign(ui, {
+    online: true, bot: null, gameMode: s.mode, names: s.names, uids: s.uids || {}, rate: {}, viewer: s.myColor,
+    clock: { w: s.clock.w, b: s.clock.b, running: null, since: 0 }, ready: s.ready || { w: true, b: true }, phase: s.phase, setupQueue: [],
+    selected: null, moves: [], tool: null, swapFirst: null, fresh: null, flash: '', flipped: false, showResult: false, drawOffered: false, premoves: [], preSel: false,
+  });
+  if (ui.phase === 'secret' && !ui.ready[ui.viewer]) { const steps = setupSteps(); ui.setupQueue = steps.length ? [{ color: ui.viewer, steps, started: true }] : []; }
+  const n = ui.net = { role: s.role, code: s.code, myColor: s.myColor, status: 'reconnecting', mode: s.mode, oppName: s.oppName, oppUid: s.oppUid, via: 'relay', error: '' };
+  if (s.role === 'host') {
+    const host = () => Relay.host(s.code).then((h) => {
+      if (ui.net !== n) return h.destroy();
+      n.peer = h;
+      h.on('connection', (conn) => acceptConn(n, conn));
+    }).catch(() => { if (ui.net === n && n.status === 'reconnecting') setTimeout(host, 3000); }); // the old page may still hold the code for a moment
+    host();
+  }
+  beginReconnect(n);
+}
+function offerRejoin() {
+  const s = store.get('active', null);
+  if (!s || !s.G || Date.now() - s.savedAt > ACTIVE_MAX_AGE || !Relay || !relayOn()) { if (s) forgetActive(); return; }
+  const t = $('toast');
+  t.innerHTML = `<div class="toast-text">${I.globe}<span>You left an online <b>${esc(modeInfo(s.mode).name)}</b> game against <b>${esc(s.oppName || 'your opponent')}</b>.</span></div>
+    <div class="btn-row"><button class="btn primary" data-t="rejoin">Rejoin</button><button class="btn" data-t="drop">Abandon</button></div>`;
+  t.classList.remove('hidden');
+  t.querySelector('[data-t="rejoin"]').onclick = () => { t.classList.add('hidden'); resumeOnline(s); };
+  t.querySelector('[data-t="drop"]').onclick = () => { t.classList.add('hidden'); forgetActive(); };
 }
 
 // ---------------------------------------------------------------- rendering
@@ -658,6 +759,11 @@ function runSlides() {
 }
 
 function render() {
+  saveActive();
+  if (!ui.review && !ui.predict && (ui.phase === 'play' || ui.phase === 'over') && G.history) {
+    const key = `${G.gid || ''}:${G.ply}:${G.history.length}`, f = ui.frames || (ui.frames = []);
+    if (!f.length || f[f.length - 1].key !== key) f.push({ key, G: structuredClone(G) });
+  }
   const bottom = ui.flipped ? other(ui.viewer) : ui.viewer;
   renderBoard();
   runSlides();
@@ -1179,6 +1285,8 @@ function overCard() {
   }).join('');
   return `<div class="card"><h3>${r.winner ? `${I.trophy} ${nm(r.winner)} won` : '½ Draw'}</h3><p>${resultText()}</p>
     <div class="btn-row"><button class="btn primary" data-act="rematch">Rematch</button><button class="btn" data-act="new">New Game</button></div>
+    ${ui.frames && ui.frames.length > 1 ? `<button class="btn review-btn" data-act="review">${I.flip} Review game</button>` : ''}
+    ${ui.online && Acc.me() && ui.uids && ui.uids[other(ui.viewer)] ? `<div class="opp-actions"><button class="linkish" data-act="report-opp">Report ${nm(other(ui.viewer))}</button> · <button class="linkish" data-act="block-opp">Block</button></div>` : ''}
     ${ui.rated ? `<div class="rated ${ui.rated.cls || ''}">${ui.rated.html || esc(ui.rated.text)}</div>` : ''}
     ${ui.flash ? `<div class="flash">${ui.flash}</div>` : ''}
     ${reveal}</div>`;
@@ -1186,6 +1294,10 @@ function overCard() {
 
 function connectionCard() {
   if (!ui.online || !ui.net || ui.net.status === 'connected') return '';
+  if (ui.net.status === 'reconnecting') {
+    return `<div class="card alert"><h3><span class="spinner"></span>Reconnecting…</h3><p>The connection to ${nm(other(ui.viewer))} dropped. The game and clocks are paused while it reconnects (up to 2 minutes).</p>
+      <button class="btn" data-act="leave-online">Leave game</button></div>`;
+  }
   return `<div class="card alert"><h3>${I.warn} Connection lost</h3><p>${nm(other(ui.viewer))} disconnected. You can start a new game.</p>
     <button class="btn" data-act="new">New Game</button></div>`;
 }
@@ -1235,7 +1347,7 @@ function renderPanel() {
     const items = showSecrets ? secretItems(ui.viewer) : '';
     body = powersCard() + connectionCard() + drawOfferCard() + playCard() + shopCard() + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
   } else {
-    body = connectionCard() + overCard();
+    body = connectionCard() + (ui.review ? reviewCard() : overCard());
   }
   if (ui.phase !== 'menu') body += movesHTML();
   const playing = ui.phase === 'play' && !G.result && (ui.online ? ui.net && ui.net.status === 'connected' : G.turn === ui.viewer);
@@ -1485,7 +1597,8 @@ let handoffTimer = null;
 function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
-  ui.arrows = []; ui.marks = []; arrowDrag = null;
+  ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
+  ui.frames = []; ui.review = null;
   ui.achDeficit = 0;
   drag = null;
   const fxl = $('fx'); if (fxl) fxl.innerHTML = '';
@@ -1505,6 +1618,7 @@ function gameOver() {
   render();
   reportResult();
   achievementCheck(true);
+  forgetActive();
 }
 
 // ---------------------------------------------------------------- accounts: results and ratings
@@ -1526,6 +1640,7 @@ function reportResult() {
     if (G !== game) return true;
     if (!g || g.pending) return false;
     if (g.result === 'disputed') ui.rated = { text: 'The two results didn’t match, so this game wasn’t rated.' };
+    else if (!g.rated) ui.rated = { text: `Unrated: only your first 3 games a day against ${ui.names[other(color)] || 'the same player'} count toward ratings.` };
     else {
       const d = color === W ? g.white_delta : g.black_delta, mode = ui.gameMode;
       const say = (now) => { ui.rated = { cls: d > 0 ? 'up' : d < 0 ? 'down' : '', html: `Rated: <b>${d >= 0 ? '+' : ''}${d}</b>${now != null ? `, your ${esc(modeInfo(mode).name)} rating is now <b>${now}</b>` : ''}.` }; ui.rate[color] = now; };
@@ -1728,7 +1843,7 @@ function doBuy(type, at) {
 }
 
 function canAct() {
-  return !ui.spinning && !ui.mg && ui.phase === 'play' && !G.result && G.turn === ui.viewer && !ui.premoves.length && overlay.classList.contains('hidden');
+  return !ui.spinning && !ui.mg && !(ui.online && ui.net && ui.net.status !== 'connected') && ui.phase === 'play' && !G.result && G.turn === ui.viewer && !ui.premoves.length && overlay.classList.contains('hidden');
 }
 
 // ---------------------------------------------------------------- premoves (online and bot games)
@@ -1834,7 +1949,7 @@ const ANNOT = {
   blue: { arrow: '#2a8cff', square: 'rgba(42, 140, 255, .65)' },
 };
 const annotColor = (e) => (e.shiftKey ? 'green' : e.ctrlKey || e.metaKey ? 'red' : e.altKey ? 'blue' : 'orange');
-let arrowDrag = null;
+let arrowDrag = null, pressTimer = null, pressAt = { x: 0, y: 0 };
 ui.arrows = []; ui.marks = [];
 /** Centre of a square in the arrow layer's 8×8 coordinates, matching the board's orientation. */
 function sqCenter(i) {
@@ -1887,7 +2002,20 @@ boardEl.addEventListener('pointerdown', (e) => {
     return renderArrows();
   }
   const i = +el.dataset.sq;
-  if (ui.arrows.length || ui.marks.length) { ui.arrows = []; ui.marks = []; renderArrows(); renderBoard(); } // a left-click clears them, like chess.com
+  if (e.pointerType === 'touch') { // touchscreens: press and hold a square, then drag, to draw an arrow
+    clearTimeout(pressTimer);
+    pressAt = { x: e.clientX, y: e.clientY, clearOnUp: true };
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      pressAt.clearOnUp = false;
+      drag = null; ui.selected = null; ui.moves = [];
+      arrowDrag = { from: i, to: i, color: 'orange', touch: true };
+      if (navigator.vibrate) navigator.vibrate(15);
+      render();
+    }, 450);
+  }
+  if (ui.review) return;
+  if (e.pointerType !== 'touch' && (ui.arrows.length || ui.marks.length)) { ui.arrows = []; ui.marks = []; renderArrows(); renderBoard(); } // a left-click clears them, like chess.com
   if (ui.promo) { ui.promo = null; return render(); }
   if (ui.predict) {
     const t = ui.moves.find((x) => x.to === i);
@@ -1932,6 +2060,7 @@ boardEl.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
+  if (pressTimer && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 10) { clearTimeout(pressTimer); pressTimer = null; } // it's a drag, not a press
   if (arrowDrag) {
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('#board .sq');
     if (el && +el.dataset.sq !== arrowDrag.to) { arrowDrag.to = +el.dataset.sq; renderArrows(); }
@@ -1951,7 +2080,10 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
-  if (arrowDrag && e.button === 2) {
+  clearTimeout(pressTimer); pressTimer = null;
+  if (e.pointerType === 'touch' && pressAt.clearOnUp && !arrowDrag && (ui.arrows.length || ui.marks.length)) { ui.arrows = []; ui.marks = []; renderArrows(); renderBoard(); } // a quick tap clears them
+  pressAt.clearOnUp = false;
+  if (arrowDrag && (e.button === 2 || arrowDrag.touch)) {
     const { from, to, color } = arrowDrag;
     arrowDrag = null;
     if (from === to) { // a square: toggle its highlight
@@ -2004,6 +2136,20 @@ panel.addEventListener('click', (e) => {
       return render();
     }
     case 'pick-extra': return openExtraPicker();
+    case 'review': return startReview();
+    case 'review-first': return reviewGo(0);
+    case 'review-prev': return reviewGo(ui.review.k - 1);
+    case 'review-next': return reviewGo(ui.review.k + 1);
+    case 'review-last': return reviewGo(ui.frames.length - 1);
+    case 'review-mistake': return findMistake();
+    case 'review-exit': return endReview();
+    case 'report-opp': return openReport(ui.names[other(c)], G.gid);
+    case 'block-opp':
+      if (confirm(`Block ${ui.names[other(c)]}? They won't be able to add you, invite you or be matched with you.`)) {
+        Acc.blockPlayer(ui.names[other(c)].toLowerCase()).then(() => { ui.flash = `${ui.names[other(c)]} is blocked.`; loadBlocks(); render(); }).catch((e) => { ui.flash = e.message; render(); });
+      }
+      return;
+    case 'leave-online': forgetActive(); netTeardown(); ui.phase = 'over'; return showHome();
     case 'freepush':
       if (!canAct()) return;
       ui.tool = 'freepush'; ui.power = { slot: null, picks: [], opts: E.freePushOptions(G, c) }; ui.selected = null; ui.moves = [];
@@ -2269,7 +2415,10 @@ function openRules() {
         <li><b>Coins and shop:</b> earn 1 coin per move, plus the defeated piece's value when you win a spin, and 2 coins when your attacker loses one. Pawn 3, knight 8, bishop 8, rook 12, queen 20. Buying uses your turn. Bought pieces go on an empty square in your half (pawns not on your back rank), can block a check, and can't give check when placed.</li>
         <li><b>Secret Swap:</b> takes your turn and can't be used while you're in check. The move list shows that a swap happened, but not which pieces. A swapped piece is revealed when it makes a move its disguise couldn't.</li>
         <li><b>Clock:</b> each player has 10 minutes for the whole game, counting down on their turn. Run out and you lose, unless your opponent only has a king (or a king and one bishop or knight), which is a draw.</li>
-        <li><b>Arrows:</b> right-click and drag to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
+        <li><b>Game review:</b> after a game, press <b>Review game</b> to step through every position with all secrets revealed (arrow keys work too), and <b>Find my biggest mistake</b> to have Jules show the move it would have played instead.</li>
+        <li><b>Reconnecting:</b> if your connection drops in an online game, the game pauses and reconnects for up to 2 minutes. Closed the page? Open the game again within 10 minutes and press <b>Rejoin</b>.</li>
+        <li><b>Ratings:</b> nobody drops below 100, and only the first 3 games a day between the same two players count toward ratings. You can block or report a player from the result screen or your friends list.</li>
+        <li><b>Arrows:</b> right-click and drag (on a phone, press and hold a square, then drag) to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
         <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. Pawns auto-promote to a queen. Right-click, or click an empty square, to cancel.</li>
         <li><b>Pass &amp; play:</b> a privacy screen hides the board between turns so the next player can take the device.</li>
         <li><b>Accounts:</b> sign in (bottom of the sidebar) with a username and password. Online games between two signed-in players are rated per mode: everyone starts at 1200, a win is +50, a loss −50 and a draw changes nothing. Your overall rating is the average of your ratings in the modes you've played. A game counts once both players’ browsers report the same result. Games against the bots are saved to your stats.</li>
@@ -2474,6 +2623,128 @@ function openAchievements() {
   modal.classList.remove('hidden');
 }
 
+// ---------------------------------------------------------------- blocking and reporting
+let blockList = [];
+const blockedIds = new Set();
+function loadBlocks() {
+  if (!Acc.me()) { blockList = []; blockedIds.clear(); return; }
+  Acc.myBlocks().then((list) => {
+    blockList = list || [];
+    blockedIds.clear();
+    blockList.forEach((b) => blockedIds.add(b.id));
+    if (friendsOpen) drawFriends();
+  });
+}
+function openReport(name, game) {
+  if (!name) return;
+  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Report a player"><div class="modal-head"><h2>${I.warn} Report ${esc(name)}</h2><button class="btn ghost small" data-close>✕</button></div>
+    <div class="modal-body"><p class="lobby-help">Reports go to the game's owner to review. ${esc(name)} won't see who reported them.</p>
+      <form id="rep-form" class="rep-form">
+        ${[['name', 'Offensive username'], ['cheating', 'Cheating'], ['harassment', 'Harassment or spam'], ['other', 'Something else']].map(([v, l], k) => `<label class="toggle-line"><input type="radio" name="rep" value="${v}" ${k ? '' : 'checked'}> ${l}</label>`).join('')}
+        <textarea id="rep-note" maxlength="300" placeholder="Anything else we should know (optional)"></textarea>
+        <button class="btn primary big" type="submit">Send report</button>
+        <div class="flash hidden" id="rep-msg"></div>
+      </form></div></div>`;
+  modal.classList.remove('hidden');
+  $('rep-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const reason = modal.querySelector('input[name="rep"]:checked').value, msg = $('rep-msg');
+    Acc.reportPlayer(name.toLowerCase(), reason, $('rep-note').value, game)
+      .then(() => { msg.textContent = 'Thanks, your report was sent.'; msg.classList.remove('hidden', 'err'); setTimeout(closeModal, 1200); })
+      .catch((x) => { msg.textContent = x.message; msg.classList.add('err'); msg.classList.remove('hidden'); });
+  });
+}
+
+// ---------------------------------------------------------------- game review
+// Every position of the game is kept; after it ends you can step through them with all secrets revealed,
+// and ask Jules to find your biggest mistake.
+function startReview() {
+  if (!ui.frames || ui.frames.length < 2) return;
+  ui.review = { k: ui.frames.length - 1, real: G, note: '' };
+  ui.showResult = false;
+  reviewGo(ui.review.k);
+}
+function reviewGo(k) {
+  if (!ui.review) return;
+  ui.review.k = Math.max(0, Math.min(ui.frames.length - 1, k));
+  G = ui.frames[ui.review.k].G;
+  ui.selected = null; ui.moves = [];
+  if (!ui.review.keepArrows) { ui.arrows = []; ui.marks = []; }
+  ui.review.keepArrows = false;
+  render();
+}
+function endReview() {
+  if (!ui.review) return;
+  G = ui.review.real;
+  ui.review = null;
+  ui.arrows = []; ui.marks = [];
+  render();
+}
+function reviewCard() {
+  const r = ui.review, n = ui.frames.length - 1, h = G.history[G.history.length - 1];
+  const label = r.k === 0 ? 'Starting position' : h ? `${Math.ceil(r.k / 2)}. ${h.color === W ? '' : '… '}${moveText(h)}` : '';
+  return `<div class="card"><h3>${I.flip} Game review</h3>
+    <p class="review-pos">Position <b>${r.k}</b> of ${n}${label ? ` · <span class="review-move">${label}</span>` : ''}</p>
+    <p class="lobby-help">Every secret is shown: hidden queens, mines, traitors, peels and more.</p>
+    <div class="review-nav">
+      <button class="btn" data-act="review-first" ${r.k ? '' : 'disabled'} title="Start">⏮</button>
+      <button class="btn" data-act="review-prev" ${r.k ? '' : 'disabled'} title="Back">◀</button>
+      <button class="btn" data-act="review-next" ${r.k < n ? '' : 'disabled'} title="Forward">▶</button>
+      <button class="btn" data-act="review-last" ${r.k < n ? '' : 'disabled'} title="End">⏭</button>
+    </div>
+    <button class="btn primary" data-act="review-mistake" ${r.busy ? 'disabled' : ''}>${I.crown} ${r.busy ? esc(r.busy) : 'Find my biggest mistake'}</button>
+    ${r.note ? `<div class="rated">${r.note}</div>` : ''}
+    <button class="btn" data-act="review-exit">Back to the result</button></div>`;
+}
+/** Jules replays each of your moves and finds the one that cost the most compared with its own choice. */
+function findMistake() {
+  const r = ui.review;
+  if (!r || r.busy) return;
+  const me = ui.viewer, todo = [];
+  for (let i = 0; i + 1 < ui.frames.length; i++) {
+    const a = ui.frames[i].G, b = ui.frames[i + 1].G, last = b.history[b.history.length - 1];
+    if (a.turn !== me || !last || last.color !== me || /^\[/.test(last.text) || !b.lastMove || b.lastMove.via != null || a.result || a.minigame) continue;
+    const mover = a.board[b.lastMove.from], landed = b.board[b.lastMove.to];
+    const move = { from: b.lastMove.from, to: b.lastMove.to };
+    if (mover && mover.type === 'P' && landed && landed.type !== 'P' && E.rankOf(move.to) === (me === W ? 7 : 0)) move.promo = landed.type;
+    todo.push({ i, move });
+  }
+  if (!todo.length) { r.note = 'There are no moves of yours to check in this game.'; return render(); }
+  let worst = null, k = 0;
+  const step = () => {
+    if (ui.review !== r) return;
+    if (k >= todo.length) {
+      r.busy = '';
+      if (!worst || worst.loss < 60) { r.note = 'Jules found no real mistakes. Well played!'; return render(); }
+      const san = (m) => `${E.sqName(m.from)}→${E.sqName(m.to)}`;
+      r.note = `Your biggest mistake was move ${Math.ceil((worst.i + 1) / 2)}: you played <b>${san(worst.move)}</b>, but Jules would have played <b>${san(worst.best)}</b>, about <b>${(worst.loss / 100).toFixed(1)}</b> pawns better. Green is Jules's move, red is yours.`;
+      ui.arrows = [{ from: worst.best.from, to: worst.best.to, color: 'green' }, { from: worst.move.from, to: worst.move.to, color: 'red' }];
+      ui.marks = [];
+      r.keepArrows = true;
+      return reviewGo(worst.i);
+    }
+    const t = todo[k++];
+    r.busy = `Jules is checking move ${k} of ${todo.length}…`;
+    render();
+    setTimeout(() => {
+      let res = null;
+      try { res = Jules.reviewMove(structuredClone(ui.frames[t.i].G), t.move, 200); } catch { res = null; }
+      if (res && !res.same && res.best) {
+        const loss = Math.max(-5000, Math.min(5000, res.bestScore)) - Math.max(-5000, Math.min(5000, res.playedScore));
+        if (!worst || loss > worst.loss) worst = { i: t.i, move: t.move, best: res.best, loss };
+      }
+      step();
+    }, 20);
+  };
+  r.note = '';
+  step();
+}
+document.addEventListener('keydown', (e) => {
+  if (!ui.review || !modal.classList.contains('hidden') || /input|textarea/i.test(e.target.tagName)) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); reviewGo(ui.review.k - 1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); reviewGo(ui.review.k + 1); }
+});
+
 // ---------------------------------------------------------------- friends
 let friendsCache = [], friendsOpen = false;
 const seenInvites = new Set();
@@ -2531,12 +2802,13 @@ function drawFriends() {
     <span class="fr-who"><b>${esc(f.display)}</b><span class="muted">${f.rating}${extra}</span></span><span class="fr-btns">${btns}</span></div>`;
   const rec = (f) => (f.games ? ` · you ${f.wins > f.losses ? 'lead' : f.wins < f.losses ? 'trail' : 'are tied'} ${f.wins}–${f.losses}` : '');
   const sec = (title, items) => (items ? `<div class="section-label">${title}</div>${items}` : '');
-  const incoming = by('incoming').map((f) => row(f, `<button class="btn small primary" data-fr="accept" data-u="${esc(f.username)}">Accept</button><button class="btn small" data-fr="decline" data-u="${esc(f.username)}">Decline</button>`)).join('');
-  const friends = by('friend').map((f) => row(f, `<button class="btn small primary" data-fr="invite" data-u="${esc(f.username)}">Invite to play</button><button class="btn small ghost" data-fr="remove" data-u="${esc(f.username)}" title="Remove friend">✕</button>`, rec(f))).join('');
+  const incoming = by('incoming').map((f) => row(f, `<button class="btn small primary" data-fr="accept" data-u="${esc(f.username)}">Accept</button><button class="btn small" data-fr="decline" data-u="${esc(f.username)}">Decline</button><button class="btn small ghost" data-fr="block" data-u="${esc(f.username)}" title="Block">${I.lock}</button>`)).join('');
+  const friends = by('friend').map((f) => row(f, `<button class="btn small primary" data-fr="invite" data-u="${esc(f.username)}">Invite to play</button><button class="btn small ghost" data-fr="remove" data-u="${esc(f.username)}" title="Remove friend">✕</button><button class="btn small ghost" data-fr="block" data-u="${esc(f.username)}" title="Block">${I.lock}</button>`, rec(f))).join('');
   const outgoing = by('outgoing').map((f) => row(f, `<button class="btn small" data-fr="cancel" data-u="${esc(f.username)}">Cancel</button>`, ' · request sent')).join('');
-  box.innerHTML = (incoming || friends || outgoing)
+  const blocked = blockList.map((b) => `<div class="fr-row"><span class="fr-dot"></span><span class="fr-who"><b>${esc(b.display)}</b><span class="muted">blocked</span></span><span class="fr-btns"><button class="btn small" data-fr="unblock" data-u="${esc(b.username)}">Unblock</button></span></div>`).join('');
+  box.innerHTML = ((incoming || friends || outgoing)
     ? sec('Friend requests', incoming) + sec(`Friends (${by('friend').filter((f) => f.online).length} online)`, friends) + sec('Waiting for an answer', outgoing)
-    : '<p class="lobby-help">No friends yet. Add someone by their username above.</p>';
+    : '<p class="lobby-help">No friends yet. Add someone by their username above.</p>') + sec('Blocked players', blocked);
   box.querySelectorAll('[data-fr]').forEach((b) => b.addEventListener('click', () => {
     const u = b.dataset.u, a = b.dataset.fr;
     b.disabled = true;
@@ -2547,6 +2819,11 @@ function drawFriends() {
     if (a === 'remove' && confirm(`Remove ${u} from your friends?`)) Acc.removeFriend(u).then(() => done()).catch((x) => say(x.message, true));
     else if (a === 'remove') b.disabled = false;
     if (a === 'invite') inviteFriend(u);
+    if (a === 'block') {
+      if (confirm(`Block ${u}? They won't be able to add you, invite you or be matched with you.`)) Acc.blockPlayer(u).then(() => { loadBlocks(); done(`${u} is blocked.`); }).catch((x) => say(x.message, true));
+      else b.disabled = false;
+    }
+    if (a === 'unblock') Acc.unblockPlayer(u).then(() => { loadBlocks(); done(`${u} is unblocked.`); }).catch((x) => say(x.message, true));
   }));
 }
 /** Host a game in the chosen mode and send its code to a friend. */
@@ -2615,7 +2892,7 @@ function renderSound() {
 $('sound-toggle').addEventListener('click', () => { ui.sound = !ui.sound; store.set('sound', ui.sound); renderSound(); if (ui.sound) sound('move'); });
 renderSound();
 $('account-btn').addEventListener('click', () => openAccount());
-Acc.onChange(() => { syncAchievements(); refreshFriendsBadge(); renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); if (homeOn()) renderHomeAccount(); });
+Acc.onChange(() => { loadBlocks(); syncAchievements(); refreshFriendsBadge(); renderAccountBtn(); if (ui.lobbyOpen) renderLobby(); if (homeOn()) renderHomeAccount(); });
 renderAccountBtn();
 Acc.init();
 window.addEventListener('beforeunload', () => { try { if (ui.net && ui.net.peer) ui.net.peer.destroy(); } catch { /* ignore */ } });
@@ -2634,5 +2911,6 @@ if (joinCode.length === 5 && netAvailable()) {
   renderLobby();
 } else {
   showHome();
+  offerRejoin();
 }
 })();

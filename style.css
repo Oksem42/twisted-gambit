@@ -747,3 +747,27 @@ a { color: inherit; }
 .fx-gulp { z-index: 2; animation: fx-gulp 1s ease-in backwards; opacity: 0; }
 .fx-gulp .piece-svg { width: 100%; height: 100%; }
 @keyframes fx-gulp { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(.05) rotate(240deg); opacity: 0; } }
+/* ------------------------------------------------ review, reports */
+.review-btn { width: 100%; margin-top: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.review-btn .gi { width: 18px; height: 18px; }
+.opp-actions { margin-top: 10px; text-align: center; color: var(--muted); font-size: 13px; }
+.review-pos { color: var(--text) !important; }
+.review-move .piece-svg { width: 17px; height: 17px; vertical-align: -3px; }
+.review-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; }
+.card .btn[data-act="review-mistake"], .card .btn[data-act="review-exit"] { width: 100%; margin-top: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.card .btn[data-act="review-mistake"] .gi { width: 18px; height: 18px; }
+.rep-form { display: flex; flex-direction: column; gap: 6px; }
+.rep-form .toggle-line { margin: 4px 0; }
+.rep-form textarea { min-height: 70px; padding: 10px; border-radius: 6px; border: 1px solid var(--line); background: #1f1e1b; color: var(--text); font: inherit; resize: vertical; }
+/* ------------------------------------------------ phones and tablets: bigger targets */
+@media (pointer: coarse) {
+  .power-slot { min-height: 72px; padding: 10px 4px; }
+  .ps-name { font-size: 13px; }
+  .btn.small { padding: 9px 12px; font-size: 14px; }
+  .shop-item { padding: 9px 2px; }
+  .side-item { min-height: 46px; }
+  .fr-btns .btn { min-width: 40px; }
+  .mg-leave { padding: 10px 16px; }
+  .review-nav .btn { padding: 14px 0; font-size: 18px; }
+  .icon-btn { min-height: 48px; }
+}

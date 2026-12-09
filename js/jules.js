@@ -727,5 +727,20 @@ function acceptsDraw(G) {
   return e < -150;
 }
 
-globalThis.TGJules = { NAME: 'Jules', setup, chooseAction, acceptsDraw, pickPush, _internal: { fromGame, gen, play, unmake, evaluate, legalKeys, rootSearch } };
+/** Game review: Jules's best move in this position, and how the move actually played compares (side to move's view). */
+function reviewMove(G, move, ms = 220) {
+  const color = G.turn, S = fromGame(G, color), keys = legalKeys(G), all = [];
+  gen(S, all, false);
+  const roots = all.filter((m) => keys.has(m & 4095) && (!mPromo(m) || mPromo(m) === 5));
+  if (!roots.length) return null;
+  const r = rootSearch(S, roots, ms);
+  if (r.move === null) return null;
+  deadline = Date.now() + ms;
+  let played = r.score;
+  const same = mFrom(r.move) === move.from && mTo(r.move) === move.to;
+  if (!same) { try { played = scoreAction(G, color, (g) => E.makeMove(g, move), Math.max(1, r.depth - 1)); } catch (e) { if (e !== STOP) throw e; } }
+  return { best: toGameMove(r.move), bestScore: r.score, playedScore: played, same };
+}
+
+globalThis.TGJules = { NAME: 'Jules', setup, chooseAction, acceptsDraw, pickPush, reviewMove, _internal: { fromGame, gen, play, unmake, evaluate, legalKeys, rootSearch } };
 })();
