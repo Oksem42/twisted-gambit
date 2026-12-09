@@ -712,7 +712,9 @@ function renderPromo() {
   const el = $('promo');
   if (!ui.promo) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   const m = ui.promo;
-  const color = G.board[m.from].owner;
+  const from = (m.pre ? preBoard() : G.board)[m.from];
+  if (!from) { ui.promo = null; el.classList.add('hidden'); return; }
+  const color = from.owner;
   const flip = (ui.viewer === B) !== ui.flipped;
   const col = flip ? 7 - E.fileOf(m.to) : E.fileOf(m.to);
   const row = flip ? E.rankOf(m.to) : 7 - E.rankOf(m.to);
@@ -1430,7 +1432,8 @@ $('promo').addEventListener('click', (e) => {
   if (!b || !ui.promo) return;
   const m = ui.promo;
   ui.promo = null;
-  if (b.dataset.promo === 'x') return render();
+  if (b.dataset.promo === 'x') { if (m.pre) { ui.selected = null; ui.moves = []; ui.preSel = false; } return render(); }
+  if (m.pre) return queuePremove({ from: m.from, to: m.to, castle: m.castle, promo: b.dataset.promo });
   doMove({ ...m, promo: b.dataset.promo });
 });
 
@@ -1897,7 +1900,7 @@ function preBoard() {
     const p = b[q.from];
     if (!p) break;
     const moved = { ...p, moved: true };
-    if (moved.type === 'P' && E.rankOf(q.to) === (moved.owner === W ? 7 : 0)) { moved.type = 'Q'; moved.shown = 'Q'; } // auto-queen
+    if (moved.type === 'P' && E.rankOf(q.to) === (moved.owner === W ? 7 : 0)) { moved.type = moved.shown = q.promo || 'Q'; } // the piece you picked
     b[q.from] = null;
     b[q.to] = moved;
     if (q.castle) { b[q.castle[1]] = { ...b[q.castle[0]], moved: true }; b[q.castle[0]] = null; }
@@ -1921,10 +1924,12 @@ function preTargets(i) {
 function queuePremove(t) {
   const p = preBoard()[t.from];
   if (!p) return;
-  ui.premoves.push({ from: t.from, to: t.to, id: p.id, castle: t.castle });
+  if (p.type === 'P' && E.rankOf(t.to) === (p.owner === W ? 7 : 0) && !t.promo) { ui.promo = { ...t, pre: true }; return render(); } // ask which piece first
+  ui.premoves.push({ from: t.from, to: t.to, id: p.id, castle: t.castle, promo: t.promo });
   ui.selected = null; ui.moves = []; ui.preSel = false;
   sound('move');
   render();
+  runPremove(); // in case your turn came while you were picking
 }
 function clearPremoves(flash) {
   clearTimeout(preTimer);
@@ -1944,7 +1949,7 @@ function runPremove() {
     const legal = p && p.id === q.id ? E.legalMoves(G, q.from).find((m) => m.to === q.to) : null;
     if (!legal) return clearPremoves('Premove wasn\'t legal, so it was cancelled.');
     ui.premoves.shift();
-    doMove({ ...legal, promo: legal.promo ? 'Q' : undefined }, true); // already drawn in place
+    doMove({ ...legal, promo: legal.promo ? q.promo || 'Q' : undefined }, true); // already drawn in place
   }, 110 + fxWait());
 }
 function onPremoveDown(i, e) {
@@ -2467,7 +2472,7 @@ function openRules() {
         <li><b>Reconnecting:</b> if your connection drops in an online game, the game pauses and reconnects for up to 2 minutes. Closed the page? Open the game again within 10 minutes and press <b>Rejoin</b>.</li>
         <li><b>Ratings:</b> nobody drops below 100. You can block or report a player from the result screen or your friends list.</li>
         <li><b>Arrows:</b> right-click and drag (on a phone, press and hold a square, then drag) to draw an arrow, or right-click a square to highlight it, like on chess.com. Hold Shift for green, Ctrl for red or Alt for blue. Draw the same one again to remove it, or left-click the board to clear them all. Only you can see them.</li>
-        <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. Pawns auto-promote to a queen. Right-click, or click an empty square, to cancel.</li>
+        <li><b>Premoves:</b> in online and bot games, move during your opponent's turn to queue one or more moves, shown in red. Each plays instantly on your turn if it's legal; if one isn't, the whole queue is cancelled. A pawn premoved to the last rank asks which piece it becomes, just like a normal move. Right-click, or click an empty square, to cancel.</li>
         <li><b>Pass &amp; play:</b> a privacy screen hides the board between turns so the next player can take the device.</li>
         <li><b>Accounts:</b> sign in (bottom of the sidebar) with a username and password. Online games between two signed-in players are rated per mode: everyone starts at 1200, a win is +50, a loss −50 and a draw changes nothing. Your overall rating is the average of your ratings in the modes you've played. A game counts once both players’ browsers report the same result. Games against the bots are saved to your stats.</li>
         <li><b>Online:</b> create a game and send the invite link (or 5-letter code), or press <b>Find Opponent</b> to be matched with a random player in the same mode.</li>
