@@ -123,7 +123,7 @@ const KINDS = {
   attila: { name: 'Attila', base: 'K', desc: "King that can also capture with a knight's leap." },
   galleon: { name: 'Galleon', base: 'R', desc: 'Rook that can also fire a broadside: hit the first piece to its left or right, if it is an enemy, without moving.' },
   daveyjones: { name: 'Davey Jones', base: 'K', desc: "King who can't be put in check while his heart beats. The heart is hidden in one of his pieces: once it's captured, he's mortal." },
-  retiarius: { name: 'Retiarius', base: 'N', desc: "Knight that can throw a net over an enemy right next to it (not the king) instead of moving: that piece can't move on its next turn." },
+  retiarius: { name: 'Retiarius', base: 'N', desc: "Knight that can throw a net over an enemy right next to it (not the king) instead of moving: that piece can't move for its next 3 turns." },
   murmillo: { name: 'Murmillo', base: 'P', desc: "Pawn with a short sword: any enemy that moves past it (onto or through a square next to it) is slashed and can't capture on its next turn." },
   musketeer: { name: 'Musketeer', base: 'P', desc: "All for one: can't be captured while another Musketeer stands right beside it, on the left or right." },
   musket: { name: 'Musket Captain', base: 'B', desc: 'Bishop that can also shoot an enemy one square diagonally away, without moving.' },
@@ -566,7 +566,7 @@ function legalMoves(s, from, opts = {}) {
   if (s.result || s.minigame) return [];
   const p = s.board[from];
   if (!p) return [];
-  if (s.nets && s.nets.some((n) => n.id === p.id && n.ply === s.ply)) return []; // caught in a gladiator's net
+  if (s.nets && s.nets.some((n) => n.id === p.id && s.ply <= n.ply)) return []; // caught in a gladiator's net (n.ply = last ply it's stuck)
   const bleeding = s.bleed && s.bleed.some((n) => n.id === p.id && n.ply === s.ply); // slashed by a Murmillo
   const me = s.turn;
   let moves;
@@ -669,7 +669,8 @@ function applyMove(s, m, ctrl, promo) {
     let text;
     if (m.act === 'net') {
       s.nets = (s.nets || []).filter((n) => n.ply > s.ply);
-      s.nets.push({ id: target.id, ply: s.ply + 1 });
+      s.nets = s.nets.filter((n) => n.id !== target.id);
+      s.nets.push({ id: target.id, ply: s.ply + 2 * NET_TURNS - 1 }); // stuck for its owner's next 3 turns
       text = `${pre}${sqName(m.from)}⌗${sqName(m.to)}`;
     } else {
       b[m.dest] = target; b[m.to] = null; target.moved = true;
@@ -816,6 +817,7 @@ function armyAfterMove(s, legal, played, me) {
   return notes;
 }
 
+const NET_TURNS = 3;
 function recordStart(s) {
   if (s.ply === 0) { const key = positionKey(s); s.positions[key] = (s.positions[key] || 0) + 1; }
 }

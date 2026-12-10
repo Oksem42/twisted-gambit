@@ -571,7 +571,13 @@ function pieceHTML(p, extra = '') {
     if (G.shifter && G.shifter[c] === p.id) badges += `<span class="badge lizard" title="${COLOR[c]}'s shapeshifter">${I.shifter}</span>`;
   }
   const kind = p.kind && (seeTrue || p.shown === p.type) ? p.kind : null;
-  if (G.nets && G.nets.some((n) => n.id === p.id && n.ply === G.ply)) extra += ' netted';
+  const net = G.nets && G.nets.find((n) => n.id === p.id && G.ply <= n.ply);
+  if (net) { // how many of its own turns it stays stuck
+    let left = 0;
+    for (let k = G.ply; k <= net.ply; k++) if (((k - G.ply) % 2 === 0) === (G.turn === p.owner)) left++;
+    extra += ' netted';
+    badges += `<span class="badge netcount" title="Caught in a net: can't move for ${left} more turn${left === 1 ? '' : 's'}">${left}</span>`;
+  }
   if (G.bleed && G.bleed.some((n) => n.id === p.id && n.ply >= G.ply)) extra += ' bleeding';
   if (p.heart && seeTrue) badges += '<span class="badge heart" title="Davey Jones\'s heart is hidden in this piece">❤</span>';
   if (ui.heartNear && ui.heartNear.includes(p.id)) { badges += '<span class="badge sense" title="The heart is within one square of this piece">💓</span>'; extra += ' sensing'; }
@@ -1292,7 +1298,7 @@ function predictCard() {
 }
 
 function choiceCard() {
-  const label = (x) => (x.act === 'net' ? 'Throw a net (it can\'t move next turn)' : x.act === 'throw' ? 'Throw it one square back'
+  const label = (x) => (x.act === 'net' ? 'Throw a net (it can\'t move for 3 turns)' : x.act === 'throw' ? 'Throw it one square back'
     : x.shoot ? (G.board[x.from] && G.board[x.from].kind === 'galleon' ? 'Fire a broadside without moving' : null) ||  (x.capture && G.board[x.from] && G.board[x.from].kind === 'greekfire' ? 'Burn it without moving' : 'Fire without moving')
     : x.capSq != null ? 'Charge through and capture' : x.capture ? 'Move there and capture' : 'Sail past to that square');
   return `<div class="card alert"><h3>${I.helmet} Which move?</h3><p>This piece can reach that square in more than one way.</p>

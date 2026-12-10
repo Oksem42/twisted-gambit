@@ -637,7 +637,11 @@ test('gladiators: the Retiarius knight nets; Murmillos slash pieces walking past
   mv(s, 'd4', 'e5', { act: 'net' });
   eq(E.legalMoves(s, S('e5')).length, 0);
   mv(s, 'h8', 'g8'); mv(s, 'e1', 'd1');
-  ok(E.legalMoves(s, S('e5')).length > 0, 'free again');
+  eq(E.legalMoves(s, S('e5')).length, 0, 'still stuck on its 2nd turn');
+  mv(s, 'g8', 'h8'); mv(s, 'd1', 'e1');
+  eq(E.legalMoves(s, S('e5')).length, 0, 'still stuck on its 3rd turn');
+  mv(s, 'h8', 'g8'); mv(s, 'e1', 'd1');
+  ok(E.legalMoves(s, S('e5')).length > 0, 'free on its 4th turn');
   s = army({ e1: 'wK', h8: 'bK', d4: 'wP', a5: 'bR', h4: 'wB', b2: 'wP' }, 'b', { d4: 'murmillo' });
   mv(s, 'a5', 'h5'); // passes e5 and c5, next to the Murmillo on d4
   ok(s.bleed.some((n) => n.id === s.board[S('h5')].id), 'slashed');

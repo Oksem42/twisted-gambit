@@ -888,3 +888,4 @@ a { color: inherit; }
 .dev-panel .btn { margin-left: auto; }
 .army-list.dev { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
 .dev-tag { font-size: 10px; font-weight: 900; color: #2b2200; background: #f7c631; padding: 1px 6px; border-radius: 6px; vertical-align: 2px; }
+.badge.netcount { background: #e8e1cf; color: #2b2622; border-color: #2b2622; left: 2%; right: auto; width: 30%; height: 30%; padding: 0; font: 900 calc(var(--board, 560px) / 40) / 1 system-ui, sans-serif; z-index: 3; }
