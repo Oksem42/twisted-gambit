@@ -411,7 +411,7 @@ function applyRemote(a) {
       case 'setTraitor': E.setTraitor(G, a.color, a.sq); break;
       case 'setMines': E.setMines(G, a.color, a.squares); break;
       case 'setShifter': E.setShifter(G, a.color, a.sq); break;
-      case 'setArmy': E.setArmy(G, a.color, a.id); break;
+      case 'setArmy': E.setArmy(G, a.color, a.id, true); break; // the opponent may have used the dev panel
       case 'setHeart': E.setHeart(G, a.color, a.sq); break;
       case 'ready':
         if (a.gid && G.gid && a.gid !== G.gid) return; // from the previous game
@@ -1050,7 +1050,8 @@ function setupCard() {
   if (step === 'army') {
     return `<div class="card alert">${head}<h3>${I.helmet} Choose your army</h3>
       <p>Your opponent sees which army you pick. The units on each card replace those pieces in your army.</p>
-      <div class="army-list">${G.armyOffers[c].map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
+      ${ui.devArmies ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
+      <div class="army-list ${ui.devArmies ? 'dev' : ''}">${(ui.devArmies ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
       <button class="btn primary big" data-act="confirm" ${G.armies[c] ? '' : 'disabled'}>${G.armies[c] ? `Lead the ${esc(E.ARMIES[G.armies[c]].name)}` : 'Pick an army'}</button></div>`;
   }
   if (step === 'heart') {
@@ -2230,7 +2231,11 @@ panel.addEventListener('click', (e) => {
     }
     case 'pick-extra': return openExtraPicker();
     case 'heart-random': { if (currentStep() !== 'heart') return; const own = []; G.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(G, c, own[Math.floor(Math.random() * own.length)]); return render(); }
-    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army); sound('move'); } return render();
+    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, ui.devArmies); sound('move'); } return render();
+    case 'dev-close': // back to the 3 normal choices; drop a pick that wasn't one of them
+      ui.devArmies = false;
+      if (G.armies[c] && !G.armyOffers[c].includes(G.armies[c])) { for (const p of G.board) if (p && p.owner === c) { delete p.kind; delete p.heart; } G.armies[c] = null; G.hearts[c] = null; }
+      return render();
     case 'choose-move': { const m = ui.choice && ui.choice[+btn.dataset.k]; ui.choice = null; return m ? doMove(m) : render(); }
     case 'choose-cancel': ui.choice = null; ui.selected = null; ui.moves = []; return render();
     case 'review': return startReview();
@@ -2327,6 +2332,13 @@ function cancelLobby() {
 }
 modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) cancelLobby(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) cancelLobby(); });
+// Dev panel: type the secret code on the army selection screen to choose from every army.
+let devTyped = '';
+document.addEventListener('keydown', (e) => {
+  if (e.key.length !== 1 || /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) return;
+  devTyped = (devTyped + e.key.toLowerCase()).slice(-10);
+  if (devTyped === 'zunithedog' && currentStep() === 'army' && !ui.devArmies) { ui.devArmies = true; sound('end'); render(); }
+});
 
 function openNewGame(preMode) {
   let mode = preMode && MODES.some((m) => m.key === preMode) ? preMode : ui.gameMode;
@@ -2770,7 +2782,7 @@ function armyCard(id, c, on) {
   const units = Object.entries(a.kinds).map(([type, kind]) => `<div class="army-unit"><span class="army-unit-pc">${pieceSVG(type, c, kind)}</span>
       <span><b>${esc(E.KINDS[kind].name)}</b><span class="muted">${esc(E.KINDS[kind].desc)}</span></span></div>`).join('');
   return `<button class="army-card ${on ? 'on' : ''}" data-act="pick-army" data-army="${id}" style="--ac:${a.color}">
-    <span class="army-head">${armyEmblem(id, 44)}<span><b>${esc(a.name)}</b><span class="muted">${esc(a.era)}</span></span></span>${units}</button>`;
+    <span class="army-head">${armyEmblem(id, 44)}<span><b>${esc(a.name)}${a.offer === false ? ' <span class="dev-tag">DEV</span>' : ''}</b><span class="muted">${esc(a.era)}</span></span></span>${units}</button>`;
 }
 /** The battle intro: both armies' banners sweep in, then the special units glow. */
 function showArmyIntro() {

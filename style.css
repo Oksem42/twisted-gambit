@@ -883,3 +883,8 @@ a { color: inherit; }
 .heart-banner b { font-size: clamp(16px, calc(var(--board) / 20), 30px); font-weight: 900; text-transform: uppercase; text-shadow: 0 2px 4px #000a; }
 .badge.heart, .badge.sense { background: #1b1a19dd; border-color: #ff2d55; width: 32%; height: 32%; padding: 0; }
 .badge.sense { left: 2%; right: auto; bottom: 2%; top: auto; }
+.dev-panel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; padding: 8px 10px; border-radius: 8px; border: 1px dashed #f7c631; background: #f7c63114; font-size: 12px; }
+.dev-panel b { color: #f7c631; letter-spacing: 1px; }
+.dev-panel .btn { margin-left: auto; }
+.army-list.dev { max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+.dev-tag { font-size: 10px; font-weight: 900; color: #2b2200; background: #f7c631; padding: 1px 6px; border-radius: 6px; vertical-align: 2px; }

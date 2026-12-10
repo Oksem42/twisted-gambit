@@ -149,8 +149,8 @@ const ARMIES = {
   shaolin: { name: 'Shaolin Monks', color: '#ffa000', era: 'Shaolin Temple, 600s – 1700s', kinds: { N: 'kungfu', P: 'monk' }, offer: false }, // still in development
 };
 /** Pick one of your 3 offered armies: your pieces of those types become its special units. */
-function setArmy(s, c, id) {
-  if (!s.twists.history || !s.armyOffers[c].includes(id)) return false;
+function setArmy(s, c, id, any = false) { // any: the dev panel can pick any army, even ones not offered
+  if (!s.twists.history || !ARMIES[id] || (!any && !s.armyOffers[c].includes(id))) return false;
   for (const p of s.board) if (p && p.owner === c) { delete p.kind; delete p.heart; }
   s.hearts[c] = null;
   for (const p of s.board) if (p && p.owner === c && ARMIES[id].kinds[p.type]) p.kind = ARMIES[id].kinds[p.type];
