@@ -1048,7 +1048,7 @@ function setupCard() {
       <button class="btn primary big" data-act="confirm" ${G.shifter[c] == null ? 'disabled' : ''}>Confirm</button></div>`;
   }
   if (step === 'army') {
-    return `<div class="card alert">${head}<h3>${I.helmet} Choose your army</h3>
+    return `<div class="card alert">${head}<h3 data-act="dev-tap">${I.helmet} Choose your army</h3>
       <p>Your opponent sees which army you pick. The units on each card replace those pieces in your army.</p>
       ${ui.devArmies ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
       <div class="army-list ${ui.devArmies ? 'dev' : ''}">${(ui.devArmies ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
@@ -2232,6 +2232,7 @@ panel.addEventListener('click', (e) => {
     case 'pick-extra': return openExtraPicker();
     case 'heart-random': { if (currentStep() !== 'heart') return; const own = []; G.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(G, c, own[Math.floor(Math.random() * own.length)]); return render(); }
     case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, ui.devArmies); sound('move'); } return render();
+    case 'dev-tap': { const now = Date.now(); ui.devTaps = (ui.devTaps || []).filter((x) => now - x < 2500).concat(now); if (ui.devTaps.length >= 7) { ui.devTaps = []; devOn(); } return; }
     case 'dev-close': // back to the 3 normal choices; drop a pick that wasn't one of them
       ui.devArmies = false;
       if (G.armies[c] && !G.armyOffers[c].includes(G.armies[c])) { for (const p of G.board) if (p && p.owner === c) { delete p.kind; delete p.heart; } G.armies[c] = null; G.hearts[c] = null; }
@@ -2333,12 +2334,25 @@ function cancelLobby() {
 modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) cancelLobby(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) cancelLobby(); });
 // Dev panel: type the secret code on the army selection screen to choose from every army.
+// Works from any screen (menus, the mode picker, the army screen): once on, every army screen lists all armies.
 let devTyped = '';
-document.addEventListener('keydown', (e) => {
-  if (e.key.length !== 1 || /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) return;
+function devOn() {
+  if (ui.devArmies) return;
+  ui.devArmies = true;
+  sound('end');
+  const t = $('toast');
+  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
+  t.classList.remove('hidden');
+  t.querySelector('[data-t="ok"]').onclick = () => t.classList.add('hidden');
+  setTimeout(() => t.classList.add('hidden'), 4000);
+  render();
+}
+window.addEventListener('keydown', (e) => {
+  if (!e.key || e.key.length !== 1 || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
+  if (!/[a-z]/i.test(e.key)) return;
   devTyped = (devTyped + e.key.toLowerCase()).slice(-10);
-  if (devTyped === 'zunithedog' && currentStep() === 'army' && !ui.devArmies) { ui.devArmies = true; sound('end'); render(); }
-});
+  if (devTyped === 'zunithedog') { devTyped = ''; devOn(); }
+}, true);
 
 function openNewGame(preMode) {
   let mode = preMode && MODES.some((m) => m.key === preMode) ? preMode : ui.gameMode;
