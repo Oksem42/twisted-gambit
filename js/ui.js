@@ -570,6 +570,7 @@ function pieceHTML(p, extra = '') {
     if (G.shifter && G.shifter[c] === p.id) badges += `<span class="badge lizard" title="${COLOR[c]}'s shapeshifter">${I.shifter}</span>`;
   }
   const kind = p.kind && (seeTrue || p.shown === p.type) ? p.kind : null;
+  if (G.nets && G.nets.some((n) => n.id === p.id && n.ply === G.ply)) extra += ' netted';
   return `<div class="pc ${p.owner} ${extra}${kind ? ' unit' : ''}"${kind ? ` style="--ac:${(armyOfKind(kind) || {}).color}" title="${esc(E.KINDS[kind].name)}: ${esc(E.KINDS[kind].desc)}"` : ''}>${t ? pieceSVG(t, p.owner, kind) : tokenSVG(p.owner)}${badges}</div>`;
 }
 
@@ -732,6 +733,7 @@ function renderPromo() {
 const reduceMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 function slidesFor(move) {
   if (G.lastSpin && !G.lastSpin.won) return []; // the attacker lost its spin, so nothing travels
+  if (G.lastMove && G.lastMove.act === 'throw') return [{ from: G.lastMove.to, to: G.lastMove.dest }]; // thrown by a kung fu master
   if (G.lastMove && G.lastMove.shot) return []; // a shot: the shooter stays put
   if (G.lastMove && G.lastMove.from === move.from && G.lastMove.to !== move.to) return [{ from: move.from, to: G.lastMove.to }]; // slipped or warped
   const out = [{ from: move.from, to: move.to }];
@@ -1264,7 +1266,8 @@ function predictCard() {
 }
 
 function choiceCard() {
-  const label = (x) => (x.shoot ? (x.capture && G.board[x.from] && G.board[x.from].kind === 'greekfire' ? 'Burn it without moving' : 'Fire without moving')
+  const label = (x) => (x.act === 'net' ? 'Throw a net (it can\'t move next turn)' : x.act === 'recruit' ? 'Recruit it to your crew' : x.act === 'throw' ? 'Throw it one square back'
+    : x.shoot ? (G.board[x.from] && G.board[x.from].kind === 'galleon' ? 'Fire a broadside without moving' : null) ||  (x.capture && G.board[x.from] && G.board[x.from].kind === 'greekfire' ? 'Burn it without moving' : 'Fire without moving')
     : x.capSq != null ? 'Charge through and capture' : x.capture ? 'Move there and capture' : 'Sail past to that square');
   return `<div class="card alert"><h3>${I.helmet} Which move?</h3><p>This piece can reach that square in more than one way.</p>
     <div class="choice-list">${ui.choice.map((x, k) => `<button class="btn ${k ? '' : 'primary'}" data-act="choose-move" data-k="${k}">${label(x)}</button>`).join('')}
@@ -1805,7 +1808,7 @@ function doMove(m, dropped = false) {
   }
   if (G.twists.gambler && m.roll == null) m = { ...m, roll: Math.random() };
   tick();
-  const act = { kind: 'move', t: Math.round(ui.clock[ui.viewer]), move: { from: m.from, to: m.to, traitor: !!m.traitor, promo: typeof m.promo === 'string' ? m.promo : undefined, prophecy: m.prophecy || undefined, roll: m.roll, shoot: m.shoot || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
+  const act = { kind: 'move', t: Math.round(ui.clock[ui.viewer]), move: { from: m.from, to: m.to, traitor: !!m.traitor, promo: typeof m.promo === 'string' ? m.promo : undefined, prophecy: m.prophecy || undefined, roll: m.roll, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
   const spin = G.twists.gambler ? E.previewSpin(G, m) : null;
   if (spin && spin.odds < 1) { // both players watch the same wheel before the result is applied
     sendAct(act);
@@ -2760,10 +2763,11 @@ function armyFxFor(m) {
   if (!G.twists.history) return null;
   const p = G.board[m.from];
   if (!p || !p.kind) return null;
-  const legal = E.legalMoves(G, m.from).find((x) => x.to === m.to && !!x.shoot === !!m.shoot && (x.capSq == null ? null : x.capSq) === (m.capSq == null ? null : m.capSq));
+  const legal = E.legalMoves(G, m.from).find((x) => x.to === m.to && !!x.shoot === !!m.shoot && (x.act || null) === (m.act || null) && (x.capSq == null ? null : x.capSq) === (m.capSq == null ? null : m.capSq));
   if (!legal) return null;
   const a = armyOfKind(p.kind);
-  return { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture };
+  return { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture, act: legal.act, dest: legal.dest,
+    crown: p.kind === 'champion' && p.type === 'N' && !!legal.capture && (p.kills || 0) === 1 };
 }
 function projectile(cls, from, to, html = '', ms = 700) {
   const s = sqBox(from), t = sqBox(to);
@@ -2781,7 +2785,36 @@ function runArmyFx(fx) {
     const df = Math.sign(E.fileOf(fx.to) - E.fileOf(fx.from)), dr = Math.sign(E.rankOf(fx.to) - E.rankOf(fx.from));
     for (let f = E.fileOf(fx.from), r = E.rankOf(fx.from); f !== E.fileOf(fx.to) || r !== E.rankOf(fx.to); f += df, r += dr) line.push(E.sq(f, r));
   }
+  if (fx.crown) { setTimeout(() => { fxBox('fx-crown', [fx.to], '', 1400, col); shake('quaking', 400); }, 250); ring(fx.to, 250); return; }
   switch (fx.unit) {
+    case 'galleon':
+      if (!fx.shoot) break;
+      fxBox('fx-smoke', [fx.from], '', 1200);
+      projectile('ball', fx.from, fx.to, '', 480);
+      burst(fx.to, 480, 'fx-boomhit');
+      shake('quaking', 450);
+      return;
+    case 'captain':
+      if (fx.act !== 'recruit') break;
+      fxBox('fx-recruit', [fx.to], '', 1300, col);
+      ring(fx.to, 300);
+      return;
+    case 'retiarius':
+      if (fx.act !== 'net') break;
+      projectile('net', fx.from, fx.to, '', 380);
+      return;
+    case 'musket':
+      if (!fx.shoot) break;
+      fxBox('fx-smoke', [fx.from], '', 900);
+      projectile('bolt', fx.from, fx.to, '', 220);
+      burst(fx.to, 220);
+      return;
+    case 'kungfu':
+      if (fx.act !== 'throw') break;
+      fxBox('fx-slash', [fx.to], '', 700, col);
+      burst(fx.dest, 260, 'fx-hit');
+      shake('quaking', 300);
+      return;
     case 'bombard':
       fxBox('fx-smoke', [fx.from], '', 1200);
       projectile('ball', fx.from, fx.to, '', 520);

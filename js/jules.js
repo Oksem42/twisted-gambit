@@ -710,12 +710,12 @@ function pickPush(G) {
 // ---------------------------------------------------------------- Historical Chess
 // Special pieces have moves Jules's fast search doesn't model, so every real legal move (shots and charges
 // included) is tried with the real rules and searched further, deeper each round while time allows.
-const ARMY_RANK = ['byzantium', 'ottoman', 'huns', 'mongol', 'samurai', 'china', 'england', 'rome', 'aztec', 'egypt', 'viking', 'sparta'];
+const ARMY_RANK = ['byzantium', 'ottoman', 'pirates', 'huns', 'shaolin', 'gladiators', 'musketeers', 'mongol', 'samurai', 'china', 'england', 'rome', 'aztec', 'egypt', 'viking', 'sparta'];
 function historyChoose(G, ms) {
   const c = G.turn, moves = [];
   G.board.forEach((p, i) => { if (p && p.owner === c) for (const m of E.legalMoves(G, i)) moves.push(m); });
   if (!moves.length) return null;
-  const toAct = (m) => ({ from: m.from, to: m.to, promo: m.promo ? 'Q' : undefined, shoot: m.shoot || undefined, capSq: m.capSq != null ? m.capSq : undefined });
+  const toAct = (m) => ({ from: m.from, to: m.to, promo: m.promo ? 'Q' : undefined, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined });
   deadline = Date.now() + ms;
   let done = null;
   try {

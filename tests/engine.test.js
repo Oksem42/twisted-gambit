@@ -611,6 +611,41 @@ test('raiders jump twice, strategos dashes, berserkers charge', () => {
   eq(s.board[S('a6')].type, 'R'); eq(s.board[S('a5')], null);
 });
 
+test('pirates: broadsides fire sideways, the captain recruits once', () => {
+  let s = army({ e1: 'wK', h8: 'bK', a3: 'wR', f3: 'bN' }, 'w', { a3: 'galleon' });
+  mv(s, 'a3', 'f3', { shoot: true });
+  eq(s.board[S('a3')].type, 'R'); eq(s.board[S('f3')], null);
+  s = army({ e1: 'wK', h8: 'bK', d4: 'wN', e6: 'bR', a7: 'bP' }, 'w', { d4: 'captain' });
+  mv(s, 'd4', 'e6', { act: 'recruit' });
+  eq(s.board[S('e6')].owner, 'w'); eq(s.board[S('d4')].type, 'N');
+  mv(s, 'a7', 'a6');
+  ok(!E.legalMoves(s, S('d4')).some((m) => m.act === 'recruit'), 'only once per game');
+});
+test('gladiators: a net freezes a piece for one turn; the champion is crowned', () => {
+  let s = army({ e1: 'wK', h8: 'bK', d4: 'wP', e5: 'bN' }, 'w', { d4: 'retiarius' });
+  mv(s, 'd4', 'e5', { act: 'net' });
+  eq(s.board[S('e5')].owner, 'b'); eq(E.legalMoves(s, S('e5')).length, 0);
+  mv(s, 'h8', 'g8'); mv(s, 'e1', 'd1');
+  ok(E.legalMoves(s, S('e5')).length > 0, 'free again');
+  s = army({ e1: 'wK', h8: 'bK', b1: 'wN', c3: 'bP', e4: 'bB', a7: 'bP' }, 'w', { b1: 'champion' });
+  mv(s, 'b1', 'c3'); mv(s, 'a7', 'a6'); mv(s, 'c3', 'e4');
+  eq(s.board[S('e4')].type, 'Q');
+});
+test('musketeers stand together; the musket captain shoots next door', () => {
+  let s = army({ e1: 'wK', h8: 'bK', d4: 'wP', e4: 'wP', c5: 'bP' }, 'b', { d4: 'musketeer', e4: 'musketeer' });
+  ok(!E.legalMoves(s, S('c5')).some((m) => m.to === S('d4')), 'protected by its neighbour');
+  s = army({ e1: 'wK', h8: 'bK', c1: 'wB', d2: 'bN' }, 'w', { c1: 'musket' });
+  mv(s, 'c1', 'd2', { shoot: true });
+  eq(s.board[S('c1')].type, 'B'); eq(s.board[S('d2')], null);
+});
+test("shaolin: kung fu throws an enemy back; knights can't take monks", () => {
+  let s = army({ e1: 'wK', h8: 'bK', d4: 'wN', e5: 'bR' }, 'w', { d4: 'kungfu' });
+  mv(s, 'd4', 'e5', { act: 'throw' });
+  eq(s.board[S('f6')].type, 'R'); eq(s.board[S('e5')], null); eq(s.board[S('d4')].type, 'N');
+  s = army({ e1: 'wK', h8: 'bK', d4: 'wP', c6: 'bN' }, 'b', { d4: 'monk' });
+  ok(!E.legalMoves(s, S('c6')).some((m) => m.to === S('d4')), 'monk is safe from knights');
+});
+
 globalThis.TGTestResults = results;
 
 // Node runner

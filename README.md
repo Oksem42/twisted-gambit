@@ -14,7 +14,7 @@ Chess with secrets. Pick a game mode, then play a friend on the same device (pas
 | **Prophecy** | After your move, secretly predict your opponent's reply. If they play exactly that, your next turn is a double move (lost if the first move gives check). Recharges 5 turns after each use. |
 | **Shapeshifter** | Secretly pick one of your pieces. Each time it captures, it becomes the piece it captured, but keeps its old look until it moves in a way that look couldn't, or gives check. |
 | **Gambler's Gambit** | Every capture spins a wheel, with odds based on piece value. The winner takes the other piece, and only the king always wins. Earn coins and spend your turn buying new pieces in the shop. If a lost spin exposes your king, you move again. |
-| **Historical Chess** | Each player is offered 3 different historical armies (Roman Legion, Mongol Horde, Samurai Japan, Vikings, Ottomans and more) and picks one. Each army's special units move in their own way: cannons fire over pieces, longbows and bombards shoot without moving, chariots jump, raiders hop twice. |
+| **Historical Chess** | Each player is offered 3 different historical armies (Roman Legion, Mongol Horde, Samurai Japan, Vikings, Ottomans and more, plus factions like the Golden Age Pirates, Gladiators, King's Musketeers and Shaolin Monks) and picks one. Each army's special units move in their own way: cannons fire over pieces, longbows and bombards shoot without moving, chariots jump, raiders hop twice. |
 | **"Regular chess"** | chess but normal |
 
 ## Base rules

@@ -58,7 +58,7 @@ function newGame(twists = {}, rng = Math.random) {
     prophecy: { w: null, b: null }, bonusPending: null, bonusNow: null, turns: { w: 0, b: 0 },
     coins: { w: 0, b: 0 }, lastSpin: null,
     powers: { w: [], b: [] }, seed: 1, walls: [], portals: { w: null, b: null }, bananas: { w: [], b: [] },
-    snaps: [], minigame: null, freePush: null, armies: { w: null, b: null }, armyOffers: { w: [], b: [] }, extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
+    snaps: [], minigame: null, freePush: null, armies: { w: null, b: null }, armyOffers: { w: [], b: [] }, nets: [], extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
   };
   const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
   for (const c of [W, B]) {
@@ -121,6 +121,14 @@ const KINDS = {
   cataphract: { name: 'Cataphract', base: 'N', desc: "Armoured knight that pawns can't capture." },
   raider: { name: 'Hun Raider', base: 'N', desc: 'Knight that can make two knight jumps in one turn (the first onto an empty square).' },
   attila: { name: 'Attila', base: 'K', desc: "King that can also capture with a knight's leap." },
+  galleon: { name: 'Galleon', base: 'R', desc: 'Rook that can also fire a broadside: hit the first piece to its left or right, if it is an enemy, without moving.' },
+  captain: { name: 'Pirate Captain', base: 'N', desc: "Knight that, once per game, can recruit an enemy (not the king) a knight's jump away: it joins your side." },
+  retiarius: { name: 'Retiarius', base: 'P', desc: "Pawn that can throw a net over an enemy right next to it (not the king) instead of moving: that piece can't move on its next turn." },
+  champion: { name: 'Champion', base: 'N', desc: 'Knight that is crowned a queen after its 2nd capture.' },
+  musketeer: { name: 'Musketeer', base: 'P', desc: "All for one: can't be captured while another Musketeer stands right beside it, on the left or right." },
+  musket: { name: 'Musket Captain', base: 'B', desc: 'Bishop that can also shoot an enemy one square diagonally away, without moving.' },
+  kungfu: { name: 'Kung Fu Master', base: 'N', desc: 'Knight that can also throw an enemy right next to it (not the king) one square further away, if that square is empty.' },
+  monk: { name: 'Shaolin Monk', base: 'P', desc: "Pawn that knights can't capture." },
 };
 const ARMIES = {
   rome: { name: 'Roman Legion', color: '#c0392b', era: 'c. 100 BC – AD 400', kinds: { P: 'legionary', R: 'ballista' } },
@@ -135,6 +143,10 @@ const ARMIES = {
   england: { name: 'Medieval England', color: '#3554a5', era: '14th – 15th century', kinds: { B: 'longbow', N: 'templar' } },
   byzantium: { name: 'Byzantium', color: '#8e44ad', era: '7th – 12th century', kinds: { Q: 'greekfire', N: 'cataphract' } },
   huns: { name: 'Huns', color: '#8b5e34', era: '5th century', kinds: { N: 'raider', K: 'attila' } },
+  pirates: { name: 'Golden Age Pirates', color: '#e64a19', era: 'Caribbean, 1650 – 1730', kinds: { R: 'galleon', N: 'captain' } },
+  gladiators: { name: 'Gladiators', color: '#ad1457', era: 'Roman arena, 100 BC – AD 400', kinds: { P: 'retiarius', N: 'champion' } },
+  musketeers: { name: "King's Musketeers", color: '#1e88e5', era: 'France, 1622 – 1776', kinds: { P: 'musketeer', B: 'musket' } },
+  shaolin: { name: 'Shaolin Monks', color: '#ffa000', era: 'Shaolin Temple, 600s – 1700s', kinds: { N: 'kungfu', P: 'monk' } },
 };
 /** Pick one of your 3 offered armies: your pieces of those types become its special units. */
 function setArmy(s, c, id) {
@@ -422,6 +434,18 @@ function gen(board, from, type, ctrl, dir, ep = null, castlePiece = null) {
         break;
       }
       case 'attila': base('K'); for (const [df, dr] of KNIGHT) if (foeAt(f0 + df, r0 + dr)) add(f0 + df, r0 + dr, { capture: true }); break;
+      case 'galleon': // broadside: the first piece to the left or right, if it's an enemy
+        base('R');
+        for (const df of [-1, 1]) { let f = f0 + df; while (empty(f, r0)) f += df; if (foeAt(f, r0)) add(f, r0, { capture: true, shoot: true }); }
+        break;
+      case 'captain': base('N'); if (!pc.recruited) for (const [df, dr] of KNIGHT) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K') add(f0 + df, r0 + dr, { act: 'recruit' }); break;
+      case 'retiarius': base('P'); for (const [df, dr] of KING) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K') add(f0 + df, r0 + dr, { act: 'net' }); break;
+      case 'musket': base('B'); for (const [df, dr] of BISHOP) if (foeAt(f0 + df, r0 + dr)) add(f0 + df, r0 + dr, { capture: true, shoot: true }); break;
+      case 'kungfu':
+        base('N');
+        for (const [df, dr] of KING) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K' && empty(f0 + 2 * df, r0 + 2 * dr)) add(f0 + df, r0 + dr, { act: 'throw', dest: sq(f0 + 2 * df, r0 + 2 * dr) });
+        break;
+      case 'champion': case 'musketeer': case 'monk': base(type); break;
       default: base(type);
     }
   }
@@ -434,6 +458,8 @@ function immune(board, at, attacker) {
   const v = board[at];
   if (!v || !v.kind) return false;
   if ((v.kind === 'templar' || v.kind === 'cataphract') && attacker.type === 'P') return true;
+  if (v.kind === 'monk' && attacker.type === 'N') return true;
+  if (v.kind === 'musketeer') return [-1, 1].some((df) => { const f = fileOf(at) + df; const n = onBoard(f, rankOf(at)) ? board[sq(f, rankOf(at))] : null; return !!n && n.owner === v.owner && n.kind === 'musketeer'; });
   if (v.kind === 'guard') { const k = kingSq(board, v.owner); return k >= 0 && Math.max(Math.abs(fileOf(k) - fileOf(at)), Math.abs(rankOf(k) - rankOf(at))) === 1; }
   return false;
 }
@@ -484,6 +510,11 @@ function kindAttacks(board, from, p) {
     case 'raider': steps(KNIGHT); KNIGHT.forEach(([a, b]) => { const vf = f0 + a, vr = r0 + b; if (onBoard(vf, vr) && !board[sq(vf, vr)]) KNIGHT.forEach(([c2, e2]) => add(vf + c2, vr + e2)); }); break;
     case 'strategos': steps(KING); break;
     case 'attila': steps(KING); steps(KNIGHT); break;
+    case 'galleon': rays(ROOK); break;
+    case 'captain': case 'kungfu': steps(KNIGHT); break;
+    case 'retiarius': case 'musketeer': case 'monk': pawnHits(); break;
+    case 'musket': rays(BISHOP); break;
+    case 'champion': if (p.type === 'Q') { rays(ROOK); rays(BISHOP); } else steps(KNIGHT); break;
   }
   return out;
 }
@@ -493,6 +524,9 @@ function kindAttacks(board, from, p) {
 function simulate(board, m) {
   const b = board.slice();
   const p = b[m.from];
+  if (m.act === 'net') return b;
+  if (m.act === 'recruit') { b[m.to] = { ...b[m.to], owner: p.owner }; return b; }
+  if (m.act === 'throw') { b[m.dest] = b[m.to]; b[m.to] = null; return b; }
   if (m.shoot) { b[m.to] = null; return b; } // a shot: the shooter stays put
   if (m.capSq != null) b[m.capSq] = null; // a charge: the victim is passed through
   if (m.ep) b[m.to - 8 * fwd(p.owner)] = null;
@@ -512,6 +546,7 @@ function legalMoves(s, from, opts = {}) {
   if (s.result || s.minigame) return [];
   const p = s.board[from];
   if (!p) return [];
+  if (s.nets && s.nets.some((n) => n.id === p.id && n.ply === s.ply)) return []; // caught in a gladiator's net
   const me = s.turn;
   let moves;
   if (opts.traitor) {
@@ -606,6 +641,24 @@ function applyMove(s, m, ctrl, promo) {
     const ok = gen(b, m.from, p.shown, ctrl, p.owner).some((x) => x.to === m.to);
     if (!ok) { p.shown = p.type; revealed = true; }
   }
+  if (m.act) { // Historical Chess actions that don't move the piece: net, recruit, throw
+    const target = b[m.to], pre = p.type === 'P' ? '' : p.type;
+    s.ep = null; s.lastExplosion = null; s.halfmove++;
+    let text;
+    if (m.act === 'net') {
+      s.nets = (s.nets || []).filter((n) => n.ply > s.ply);
+      s.nets.push({ id: target.id, ply: s.ply + 1 });
+      text = `${pre}${sqName(m.from)}⌗${sqName(m.to)}`;
+    } else if (m.act === 'recruit') {
+      target.owner = ctrl; target.moved = true; p.recruited = true; s.halfmove = 0;
+      text = `${pre}${sqName(m.from)}☠${sqName(m.to)}`;
+    } else {
+      b[m.dest] = target; b[m.to] = null; target.moved = true;
+      text = `${pre}${sqName(m.from)}»${sqName(m.to)}-${sqName(m.dest)}`;
+    }
+    s.lastMove = { from: m.from, to: m.to, shot: true, act: m.act, dest: m.dest };
+    return { text, boom: '' };
+  }
   if (m.shoot) { // fired, burned or shot: the target is gone and the shooter doesn't move
     const target = b[m.to];
     if (target) { s.captured[ctrl].push({ type: target.type, by: p.type, owner: target.owner }); b[m.to] = null; }
@@ -618,6 +671,7 @@ function applyMove(s, m, ctrl, promo) {
   if (victim) {
     s.captured[ctrl].push({ type: victim.type, by: p.type, owner: victim.owner });
     b[capSq] = null;
+    if (p.kind === 'champion' && p.type === 'N' && (p.kills = (p.kills || 0) + 1) >= 2) { p.type = p.shown = 'Q'; p.crowned = true; } // crowned by the crowd
   }
   b[m.to] = p;
   b[m.from] = null;
@@ -656,6 +710,7 @@ function applyMove(s, m, ctrl, promo) {
   else if (seen === 'P' || (promoted && shownBefore === 'P')) text = `${victim ? FILES[fileOf(m.from)] + 'x' : ''}${sqName(m.to)}`;
   else text = `${seen}${victim ? 'x' : ''}${sqName(m.to)}`;
   if (promoted && p.shown === p.type) text += '=' + p.type;
+  if (p.crowned && victim && p.kills === 2) text += ' (crowned queen)';
   if (revealed) text += ' (revealed)';
   if (boom === 'exploded') text += ' [boom]';
   if (boom === 'fizzled') text += ' (mine fizzled)';
@@ -713,7 +768,7 @@ function recordStart(s) {
 function makeMove(s, move) {
   const me = s.turn, foe = other(me);
   const legal = legalMoves(s, move.from, { traitor: !!move.traitor })
-    .find((m) => m.to === move.to && !!m.shoot === !!move.shoot && (m.capSq == null ? null : m.capSq) === (move.capSq == null ? null : move.capSq));
+    .find((m) => m.to === move.to && !!m.shoot === !!move.shoot && (m.act || null) === (move.act || null) && (m.capSq == null ? null : m.capSq) === (move.capSq == null ? null : move.capSq));
   if (!legal) throw new Error('Illegal move');
   recordStart(s);
   pushSnap(s);
@@ -932,7 +987,7 @@ function expireEffects(s) {
   for (const c of [W, B]) if (s.portals[c] && s.ply >= s.portals[c].until) s.portals[c] = null;
 }
 
-const SNAP_KEYS = ['board', 'turn', 'ep', 'captured', 'lastMove', 'halfmove', 'check', 'walls', 'portals', 'bananas', 'bonusPending', 'bonusNow', 'stats', 'freePush', 'ply', 'holes'];
+const SNAP_KEYS = ['board', 'turn', 'ep', 'captured', 'lastMove', 'halfmove', 'check', 'walls', 'portals', 'bananas', 'bonusPending', 'bonusNow', 'stats', 'freePush', 'ply', 'holes', 'nets'];
 const copy = (v) => JSON.parse(JSON.stringify(v));
 /** Remember the position before each action, for Time Rewind. */
 function pushSnap(s) {
