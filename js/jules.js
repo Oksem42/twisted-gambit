@@ -710,7 +710,7 @@ function pickPush(G) {
 // ---------------------------------------------------------------- Historical Chess
 // Special pieces have moves Jules's fast search doesn't model, so every real legal move (shots and charges
 // included) is tried with the real rules and searched further, deeper each round while time allows.
-const ARMY_RANK = ['byzantium', 'ottoman', 'pirates', 'huns', 'shaolin', 'gladiators', 'musketeers', 'mongol', 'samurai', 'china', 'england', 'rome', 'aztec', 'egypt', 'viking', 'sparta'];
+const ARMY_RANK = ['byzantium', 'ottoman', 'pirates', 'huns', 'gladiators', 'mongol', 'samurai', 'china', 'england', 'rome', 'aztec', 'egypt', 'viking', 'sparta'];
 function historyChoose(G, ms) {
   const c = G.turn, moves = [];
   G.board.forEach((p, i) => { if (p && p.owner === c) for (const m of E.legalMoves(G, i)) moves.push(m); });
@@ -745,6 +745,7 @@ function setup(s, c) {
   if (s.twists.shifter) E.setShifter(s, c, E.sq(4, home)); // a centre pawn: every capture upgrades it
   if (s.twists.mines) E.setMines(s, c, [E.sq(2, enemyMinor), E.sq(5, enemyMinor)]); // c3 and f3 (or c6/f6)
   if (s.twists.history) E.setArmy(s, c, s.armyOffers[c].slice().sort((a, b) => ARMY_RANK.indexOf(a) - ARMY_RANK.indexOf(b))[0]);
+  if (s.twists.history && s.armies[c] === 'pirates') { const own = []; s.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(s, c, own[Math.floor(Math.random() * own.length)]); }
 }
 
 /** Jules accepts a draw only when it's worse off. */

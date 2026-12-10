@@ -58,7 +58,7 @@ function newGame(twists = {}, rng = Math.random) {
     prophecy: { w: null, b: null }, bonusPending: null, bonusNow: null, turns: { w: 0, b: 0 },
     coins: { w: 0, b: 0 }, lastSpin: null,
     powers: { w: [], b: [] }, seed: 1, walls: [], portals: { w: null, b: null }, bananas: { w: [], b: [] },
-    snaps: [], minigame: null, freePush: null, armies: { w: null, b: null }, armyOffers: { w: [], b: [] }, nets: [], extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
+    snaps: [], minigame: null, freePush: null, armies: { w: null, b: null }, armyOffers: { w: [], b: [] }, nets: [], bleed: [], hearts: { w: null, b: null }, heartBroken: { w: false, b: false }, extras: { w: [], b: [] }, extraPicks: { w: 0, b: 0 }, holes: [],
   };
   const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
   for (const c of [W, B]) {
@@ -72,7 +72,7 @@ function newGame(twists = {}, rng = Math.random) {
     for (const c of [W, B]) for (let k = 0; k < 3; k++) s.powers[c].push({ id: drawPower(s, c), wait: 0 });
   }
   if (t.history) { // each player is offered 3 different armies
-    const ids = shuffle(Object.keys(ARMIES), rng);
+    const ids = shuffle(Object.keys(ARMIES).filter((id) => ARMIES[id].offer !== false), rng); // armies still in development are never offered
     s.armyOffers = { w: ids.slice(0, 3), b: ids.slice(3, 6) };
   }
   if (t.objective) {
@@ -122,9 +122,9 @@ const KINDS = {
   raider: { name: 'Hun Raider', base: 'N', desc: 'Knight that can make two knight jumps in one turn (the first onto an empty square).' },
   attila: { name: 'Attila', base: 'K', desc: "King that can also capture with a knight's leap." },
   galleon: { name: 'Galleon', base: 'R', desc: 'Rook that can also fire a broadside: hit the first piece to its left or right, if it is an enemy, without moving.' },
-  captain: { name: 'Pirate Captain', base: 'N', desc: "Knight that, once per game, can recruit an enemy (not the king) a knight's jump away: it joins your side." },
-  retiarius: { name: 'Retiarius', base: 'P', desc: "Pawn that can throw a net over an enemy right next to it (not the king) instead of moving: that piece can't move on its next turn." },
-  champion: { name: 'Champion', base: 'N', desc: 'Knight that is crowned a queen after its 2nd capture.' },
+  daveyjones: { name: 'Davey Jones', base: 'K', desc: "King who can't be put in check while his heart beats. The heart is hidden in one of his pieces: once it's captured, he's mortal." },
+  retiarius: { name: 'Retiarius', base: 'N', desc: "Knight that can throw a net over an enemy right next to it (not the king) instead of moving: that piece can't move on its next turn." },
+  murmillo: { name: 'Murmillo', base: 'P', desc: "Pawn with a short sword: any enemy that moves past it (onto or through a square next to it) is slashed and can't capture on its next turn." },
   musketeer: { name: 'Musketeer', base: 'P', desc: "All for one: can't be captured while another Musketeer stands right beside it, on the left or right." },
   musket: { name: 'Musket Captain', base: 'B', desc: 'Bishop that can also shoot an enemy one square diagonally away, without moving.' },
   kungfu: { name: 'Kung Fu Master', base: 'N', desc: 'Knight that can also throw an enemy right next to it (not the king) one square further away, if that square is empty.' },
@@ -143,18 +143,39 @@ const ARMIES = {
   england: { name: 'Medieval England', color: '#3554a5', era: '14th – 15th century', kinds: { B: 'longbow', N: 'templar' } },
   byzantium: { name: 'Byzantium', color: '#8e44ad', era: '7th – 12th century', kinds: { Q: 'greekfire', N: 'cataphract' } },
   huns: { name: 'Huns', color: '#8b5e34', era: '5th century', kinds: { N: 'raider', K: 'attila' } },
-  pirates: { name: 'Golden Age Pirates', color: '#e64a19', era: 'Caribbean, 1650 – 1730', kinds: { R: 'galleon', N: 'captain' } },
-  gladiators: { name: 'Gladiators', color: '#ad1457', era: 'Roman arena, 100 BC – AD 400', kinds: { P: 'retiarius', N: 'champion' } },
-  musketeers: { name: "King's Musketeers", color: '#1e88e5', era: 'France, 1622 – 1776', kinds: { P: 'musketeer', B: 'musket' } },
-  shaolin: { name: 'Shaolin Monks', color: '#ffa000', era: 'Shaolin Temple, 600s – 1700s', kinds: { N: 'kungfu', P: 'monk' } },
+  pirates: { name: 'Golden Age Pirates', color: '#e64a19', era: 'Caribbean, 1650 – 1730', kinds: { R: 'galleon', K: 'daveyjones' } },
+  gladiators: { name: 'Gladiators', color: '#ad1457', era: 'Roman arena, 100 BC – AD 400', kinds: { N: 'retiarius', P: 'murmillo' } },
+  musketeers: { name: "King's Musketeers", color: '#1e88e5', era: 'France, 1622 – 1776', kinds: { P: 'musketeer', B: 'musket' }, offer: false }, // still in development
+  shaolin: { name: 'Shaolin Monks', color: '#ffa000', era: 'Shaolin Temple, 600s – 1700s', kinds: { N: 'kungfu', P: 'monk' }, offer: false }, // still in development
 };
 /** Pick one of your 3 offered armies: your pieces of those types become its special units. */
 function setArmy(s, c, id) {
   if (!s.twists.history || !s.armyOffers[c].includes(id)) return false;
-  for (const p of s.board) if (p && p.owner === c) delete p.kind;
+  for (const p of s.board) if (p && p.owner === c) { delete p.kind; delete p.heart; }
+  s.hearts[c] = null;
   for (const p of s.board) if (p && p.owner === c && ARMIES[id].kinds[p.type]) p.kind = ARMIES[id].kinds[p.type];
   s.armies[c] = id;
   return true;
+}
+
+/** Pirates: hide Davey Jones's heart in one of your pieces (not the king). Only you know which. */
+function setHeart(s, c, i) {
+  const p = s.board[i];
+  if (!s.twists.history || s.armies[c] !== 'pirates' || !p || p.owner !== c || p.type === 'K') return false;
+  for (const q of s.board) if (q && q.owner === c) delete q.heart;
+  p.heart = true;
+  s.hearts[c] = p.id;
+  return true;
+}
+/** Squares of `c`'s pieces that are within one square of the enemy's hidden heart (the "you sense it" alert). */
+function heartNear(s, c) {
+  const foe = other(c), id = s.hearts[foe];
+  if (!id || s.heartBroken[foe]) return [];
+  const h = s.board.findIndex((p) => p && p.id === id);
+  if (h < 0) return [];
+  const out = [];
+  s.board.forEach((p, i) => { if (p && p.owner === c && i !== h && Math.max(Math.abs(fileOf(i) - fileOf(h)), Math.abs(rankOf(i) - rankOf(h))) === 1) out.push(i); });
+  return out;
 }
 
 /** Secret Queen: on top of the normal queen, the chosen pawn secretly becomes a second queen (still shown as a pawn). */
@@ -278,6 +299,7 @@ const isAttacked = (board, target, by) => attackers(board, target, by).length > 
 const kingSq = (board, c) => board.findIndex((p) => p && p.owner === c && p.type === 'K');
 function inCheck(board, c) {
   const k = kingSq(board, c);
+  if (k >= 0 && board[k].kind === 'daveyjones' && board.some((p) => p && p.owner === c && p.heart)) return false; // his heart still beats
   return k >= 0 && isAttacked(board, k, other(c));
 }
 
@@ -438,14 +460,13 @@ function gen(board, from, type, ctrl, dir, ep = null, castlePiece = null) {
         base('R');
         for (const df of [-1, 1]) { let f = f0 + df; while (empty(f, r0)) f += df; if (foeAt(f, r0)) add(f, r0, { capture: true, shoot: true }); }
         break;
-      case 'captain': base('N'); if (!pc.recruited) for (const [df, dr] of KNIGHT) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K') add(f0 + df, r0 + dr, { act: 'recruit' }); break;
-      case 'retiarius': base('P'); for (const [df, dr] of KING) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K') add(f0 + df, r0 + dr, { act: 'net' }); break;
+      case 'retiarius': base('N'); for (const [df, dr] of KING) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K') add(f0 + df, r0 + dr, { act: 'net' }); break;
       case 'musket': base('B'); for (const [df, dr] of BISHOP) if (foeAt(f0 + df, r0 + dr)) add(f0 + df, r0 + dr, { capture: true, shoot: true }); break;
       case 'kungfu':
         base('N');
         for (const [df, dr] of KING) if (foeAt(f0 + df, r0 + dr) && at(f0 + df, r0 + dr).type !== 'K' && empty(f0 + 2 * df, r0 + 2 * dr)) add(f0 + df, r0 + dr, { act: 'throw', dest: sq(f0 + 2 * df, r0 + 2 * dr) });
         break;
-      case 'champion': case 'musketeer': case 'monk': base(type); break;
+      case 'musketeer': case 'monk': case 'murmillo': case 'daveyjones': base(type); break;
       default: base(type);
     }
   }
@@ -511,10 +532,10 @@ function kindAttacks(board, from, p) {
     case 'strategos': steps(KING); break;
     case 'attila': steps(KING); steps(KNIGHT); break;
     case 'galleon': rays(ROOK); break;
-    case 'captain': case 'kungfu': steps(KNIGHT); break;
-    case 'retiarius': case 'musketeer': case 'monk': pawnHits(); break;
+    case 'retiarius': case 'kungfu': steps(KNIGHT); break;
+    case 'musketeer': case 'monk': case 'murmillo': pawnHits(); break;
+    case 'daveyjones': steps(KING); break;
     case 'musket': rays(BISHOP); break;
-    case 'champion': if (p.type === 'Q') { rays(ROOK); rays(BISHOP); } else steps(KNIGHT); break;
   }
   return out;
 }
@@ -525,7 +546,6 @@ function simulate(board, m) {
   const b = board.slice();
   const p = b[m.from];
   if (m.act === 'net') return b;
-  if (m.act === 'recruit') { b[m.to] = { ...b[m.to], owner: p.owner }; return b; }
   if (m.act === 'throw') { b[m.dest] = b[m.to]; b[m.to] = null; return b; }
   if (m.shoot) { b[m.to] = null; return b; } // a shot: the shooter stays put
   if (m.capSq != null) b[m.capSq] = null; // a charge: the victim is passed through
@@ -547,6 +567,7 @@ function legalMoves(s, from, opts = {}) {
   const p = s.board[from];
   if (!p) return [];
   if (s.nets && s.nets.some((n) => n.id === p.id && n.ply === s.ply)) return []; // caught in a gladiator's net
+  const bleeding = s.bleed && s.bleed.some((n) => n.id === p.id && n.ply === s.ply); // slashed by a Murmillo
   const me = s.turn;
   let moves;
   if (opts.traitor) {
@@ -557,6 +578,7 @@ function legalMoves(s, from, opts = {}) {
     if (p.owner !== me) return [];
     moves = gen(s.board, from, p.type, me, me, s.ep, p);
   }
+  if (bleeding) moves = moves.filter((m) => !m.capture && !m.shoot);
   return moves.filter((m) => {
     const t = s.board[m.to];
     if (t && t.type === 'K') return false; // kings are never captured
@@ -649,9 +671,6 @@ function applyMove(s, m, ctrl, promo) {
       s.nets = (s.nets || []).filter((n) => n.ply > s.ply);
       s.nets.push({ id: target.id, ply: s.ply + 1 });
       text = `${pre}${sqName(m.from)}⌗${sqName(m.to)}`;
-    } else if (m.act === 'recruit') {
-      target.owner = ctrl; target.moved = true; p.recruited = true; s.halfmove = 0;
-      text = `${pre}${sqName(m.from)}☠${sqName(m.to)}`;
     } else {
       b[m.dest] = target; b[m.to] = null; target.moved = true;
       text = `${pre}${sqName(m.from)}»${sqName(m.to)}-${sqName(m.dest)}`;
@@ -671,7 +690,6 @@ function applyMove(s, m, ctrl, promo) {
   if (victim) {
     s.captured[ctrl].push({ type: victim.type, by: p.type, owner: victim.owner });
     b[capSq] = null;
-    if (p.kind === 'champion' && p.type === 'N' && (p.kills = (p.kills || 0) + 1) >= 2) { p.type = p.shown = 'Q'; p.crowned = true; } // crowned by the crowd
   }
   b[m.to] = p;
   b[m.from] = null;
@@ -710,7 +728,6 @@ function applyMove(s, m, ctrl, promo) {
   else if (seen === 'P' || (promoted && shownBefore === 'P')) text = `${victim ? FILES[fileOf(m.from)] + 'x' : ''}${sqName(m.to)}`;
   else text = `${seen}${victim ? 'x' : ''}${sqName(m.to)}`;
   if (promoted && p.shown === p.type) text += '=' + p.type;
-  if (p.crowned && victim && p.kills === 2) text += ' (crowned queen)';
   if (revealed) text += ' (revealed)';
   if (boom === 'exploded') text += ' [boom]';
   if (boom === 'fizzled') text += ' (mine fizzled)';
@@ -761,6 +778,44 @@ function afterTurn(s, entry) {
   }
 }
 
+/** Historical Chess, after each move: Murmillo slashes, and Davey Jones's heart being found. */
+function armyAfterMove(s, legal, played, me) {
+  const notes = [], foe = other(me);
+  s.lastSlash = null; s.heartBreak = null;
+  s.bleed = (s.bleed || []).filter((n) => n.ply > s.ply);
+  // A Murmillo slashes any enemy that moves onto or through a square next to it.
+  const mover = !legal.shoot && !legal.act ? s.board[played.to] : null;
+  if (mover && mover.owner === me) {
+    const path = [];
+    const df = Math.sign(fileOf(played.to) - fileOf(played.from)), dr = Math.sign(rankOf(played.to) - rankOf(played.from));
+    const n = Math.max(Math.abs(fileOf(played.to) - fileOf(played.from)), Math.abs(rankOf(played.to) - rankOf(played.from)));
+    const straight = fileOf(played.to) - fileOf(played.from) === df * n && rankOf(played.to) - rankOf(played.from) === dr * n;
+    if (straight) for (let k = 1; k < n; k++) path.push(sq(fileOf(played.from) + df * k, rankOf(played.from) + dr * k));
+    if (legal.via != null) path.push(legal.via);
+    path.push(played.to);
+    let by = null;
+    for (const at of path) {
+      s.board.forEach((q, i) => { if (by == null && q && q.owner === foe && q.kind === 'murmillo' && i !== at && Math.max(Math.abs(fileOf(i) - fileOf(at)), Math.abs(rankOf(i) - rankOf(at))) === 1) by = i; });
+      if (by != null) break;
+    }
+    if (by != null) {
+      s.bleed.push({ id: mover.id, ply: s.ply + 2 });
+      s.lastSlash = { by, at: played.to };
+      notes.push(`[slash] slashed by the Murmillo on ${sqName(by)}: can't capture next turn`);
+    }
+  }
+  // Davey Jones's heart: once its piece leaves the board, he can be checked again.
+  for (const c of [W, B]) {
+    if (!s.hearts[c] || s.heartBroken[c]) continue;
+    if (!s.board.some((p) => p && p.id === s.hearts[c])) {
+      s.heartBroken[c] = true;
+      s.heartBreak = { color: c, at: played.to };
+      notes.push(`[heart] found and destroyed Davey Jones's heart: he can be checked now`);
+    }
+  }
+  return notes;
+}
+
 function recordStart(s) {
   if (s.ply === 0) { const key = positionKey(s); s.positions[key] = (s.positions[key] || 0) + 1; }
 }
@@ -802,6 +857,7 @@ function makeMove(s, move) {
   const entry = { color: me, text };
   if (trap && trap.kind === 'hole') { fallIn(s, trap.at); addNote(entry, `[hole] fell into the hole on ${sqName(trap.at)}`); s.lastMove = { from: legal.from, to: trap.at, via: trap.at, fell: true }; }
   else if (s.twists.powers) for (const n of landEffects(s, played, me)) addNote(entry, n);
+  if (s.twists.history) for (const n of armyAfterMove(s, legal, played, me)) addNote(entry, n);
   if (spin && spin.odds < 1) addNote(entry, `[wheel] won the spin at ${pct(spin.odds)}`);
   if (isBonus) addNote(entry, '[prophecy] bonus move');
   if (prophecyNote) addNote(entry, prophecyNote);
@@ -987,7 +1043,7 @@ function expireEffects(s) {
   for (const c of [W, B]) if (s.portals[c] && s.ply >= s.portals[c].until) s.portals[c] = null;
 }
 
-const SNAP_KEYS = ['board', 'turn', 'ep', 'captured', 'lastMove', 'halfmove', 'check', 'walls', 'portals', 'bananas', 'bonusPending', 'bonusNow', 'stats', 'freePush', 'ply', 'holes', 'nets'];
+const SNAP_KEYS = ['board', 'turn', 'ep', 'captured', 'lastMove', 'halfmove', 'check', 'walls', 'portals', 'bananas', 'bonusPending', 'bonusNow', 'stats', 'freePush', 'ply', 'holes', 'nets', 'bleed', 'heartBroken'];
 const copy = (v) => JSON.parse(JSON.stringify(v));
 /** Remember the position before each action, for Time Rewind. */
 function pushSnap(s) {
@@ -1473,6 +1529,6 @@ globalThis.TGEngine = {
   W, B, other, FILES, sq, fileOf, rankOf, sqName, PIECE_NAME, PIECE_VALUE, PROMOTIONS, OBJECTIVES, objectiveById,
   newGame, prophecyReady, prophecyWait, PROPHECY_RECHARGE, setHiddenQueen, setTraitor, toggleMine, setMines, setShifter, MINES, findById, legalMoves, hasAnyMove, canSwap, inCheck, kingSq, makeMove, doSwap,
   POWERS, POWER_RECHARGE, powerAt, powerSlots, claimExtra, powerOptions, usePower, finishMinigame, freePushOptions, freePush,
-  ARMIES, KINDS, setArmy, attackers, PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
+  ARMIES, KINDS, setArmy, setHeart, heartNear, attackers, PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,
 };
 })();

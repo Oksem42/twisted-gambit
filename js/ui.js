@@ -412,6 +412,7 @@ function applyRemote(a) {
       case 'setMines': E.setMines(G, a.color, a.squares); break;
       case 'setShifter': E.setShifter(G, a.color, a.sq); break;
       case 'setArmy': E.setArmy(G, a.color, a.id); break;
+      case 'setHeart': E.setHeart(G, a.color, a.sq); break;
       case 'ready':
         if (a.gid && G.gid && a.gid !== G.gid) return; // from the previous game
         ui.ready[a.color] = true; return checkReady();
@@ -571,6 +572,9 @@ function pieceHTML(p, extra = '') {
   }
   const kind = p.kind && (seeTrue || p.shown === p.type) ? p.kind : null;
   if (G.nets && G.nets.some((n) => n.id === p.id && n.ply === G.ply)) extra += ' netted';
+  if (G.bleed && G.bleed.some((n) => n.id === p.id && n.ply >= G.ply)) extra += ' bleeding';
+  if (p.heart && seeTrue) badges += '<span class="badge heart" title="Davey Jones\'s heart is hidden in this piece">❤</span>';
+  if (ui.heartNear && ui.heartNear.includes(p.id)) { badges += '<span class="badge sense" title="The heart is within one square of this piece">💓</span>'; extra += ' sensing'; }
   return `<div class="pc ${p.owner} ${extra}${kind ? ' unit' : ''}"${kind ? ` style="--ac:${(armyOfKind(kind) || {}).color}" title="${esc(E.KINDS[kind].name)}: ${esc(E.KINDS[kind].desc)}"` : ''}>${t ? pieceSVG(t, p.owner, kind) : tokenSVG(p.owner)}${badges}</div>`;
 }
 
@@ -592,6 +596,9 @@ function pickSets() {
   } else if (step === 'shifter') {
     each((p, i) => { if (p.owner === c && p.type !== 'K') pickable.add(i); });
     const f = E.findById(G, G.shifter[c]); if (f) picked.add(f.sq);
+  } else if (step === 'heart') {
+    each((p, i) => { if (p.owner === c && p.type !== 'K') pickable.add(i); });
+    const f = E.findById(G, G.hearts[c]); if (f) picked.add(f.sq);
   } else if ((ui.tool === 'power' || ui.tool === 'freepush') && ui.power) {
     const k = ui.power.picks.length;
     for (const o of powerMatches()) if (o.clicks[k]) o.clicks[k].forEach((i) => pickable.add(i));
@@ -774,6 +781,7 @@ function runSlides() {
 
 function render() {
   saveActive();
+  heartAlert();
   const intro = G.twists.history && ui.phase === 'play' && G.ply === 0 && !ui.armyIntro && G.armies.w && G.armies.b;
   if (intro) ui.armyIntro = true;
   if (!ui.review && !ui.predict && (ui.phase === 'play' || ui.phase === 'over') && G.history) {
@@ -811,6 +819,7 @@ function boardDiff(before, after) {
 }
 /** After a move: a banana slip or a portal warp gets its own effect (and a slide, even for a dragged piece). */
 function moveFx(m, dropped) {
+  armyAftermath();
   const last = G.history[G.history.length - 1], note = (last && last.note) || '';
   if (G.lastMove && G.lastMove.fell) { // it walked (or slid) into a hole: draw it falling in
     const lost = [...G.captured.w, ...G.captured.b].filter((x) => x.by === 'hole').pop();
@@ -1044,6 +1053,15 @@ function setupCard() {
       <div class="army-list">${G.armyOffers[c].map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
       <button class="btn primary big" data-act="confirm" ${G.armies[c] ? '' : 'disabled'}>${G.armies[c] ? `Lead the ${esc(E.ARMIES[G.armies[c]].name)}` : 'Pick an army'}</button></div>`;
   }
+  if (step === 'heart') {
+    const f = E.findById(G, G.hearts[c]);
+    return `<div class="card alert">${head}<h3>${I.helmet} Hide Davey Jones's heart</h3>
+      <p>Click one of your pieces (not the king) to hide his heart in it. Your opponent can't see which one. While the heart survives, Davey Jones can't be put in check. If they capture that piece, he becomes mortal.</p>
+      <p class="muted">Careful: your opponent is alerted whenever one of their pieces stands right next to the heart.</p>
+      ${f ? `<p>Hidden in your <b>${PIECE_NAME[f.piece.type]}</b> on <b>${E.sqName(f.sq)}</b>.</p>` : ''}
+      <div class="choice-list"><button class="btn" data-act="heart-random">Hide it in a random piece</button>
+      <button class="btn primary big" data-act="confirm" ${f ? '' : 'disabled'}>Confirm</button></div></div>`;
+  }
   if (step === 'objective') {
     const o = E.objectiveById(G.objectives[c]);
     return `<div class="card alert">${head}<h3>${I.objective} Your secret objective</h3>
@@ -1124,7 +1142,14 @@ function armyUnitsCard() {
       return `<div class="army-unit ${left ? '' : 'gone'}"><span class="army-unit-pc">${pieceSVG(type, c, kind)}</span>
         <span><b>${esc(E.KINDS[kind].name)} <span class="unit-left">×${left}</span></b><span class="muted">${esc(E.KINDS[kind].desc)}</span></span></div>`;
     }).join('');
-    return `<div class="army-side" style="--ac:${a.color}"><div class="army-side-head">${armyEmblem(id, 26)}<b>${esc(a.name)}</b><span class="muted">${who}</span></div>${units}</div>`;
+    let heart = '';
+    if (id === 'pirates') {
+      const f = E.findById(G, G.hearts[c]);
+      heart = G.heartBroken[c] ? '<div class="heart-status broken">💔 Heart destroyed: Davey Jones can be checked</div>'
+        : c === ui.viewer && f ? `<div class="heart-status">❤ Heart beating, hidden in your ${PIECE_NAME[f.piece.type].toLowerCase()} on ${E.sqName(f.sq)}</div>`
+        : '<div class="heart-status">❤ Heart beating, hidden in one of these pieces. Capture it to make him mortal.</div>';
+    }
+    return `<div class="army-side" style="--ac:${a.color}"><div class="army-side-head">${armyEmblem(id, 26)}<b>${esc(a.name)}</b><span class="muted">${who}</span></div>${units}${heart}</div>`;
   };
   return `<div class="card army-units"><h3>${I.helmet} Special units</h3>${side(me, 'You')}${side(foe, nm(foe))}</div>`;
 }
@@ -1266,7 +1291,7 @@ function predictCard() {
 }
 
 function choiceCard() {
-  const label = (x) => (x.act === 'net' ? 'Throw a net (it can\'t move next turn)' : x.act === 'recruit' ? 'Recruit it to your crew' : x.act === 'throw' ? 'Throw it one square back'
+  const label = (x) => (x.act === 'net' ? 'Throw a net (it can\'t move next turn)' : x.act === 'throw' ? 'Throw it one square back'
     : x.shoot ? (G.board[x.from] && G.board[x.from].kind === 'galleon' ? 'Fire a broadside without moving' : null) ||  (x.capture && G.board[x.from] && G.board[x.from].kind === 'greekfire' ? 'Burn it without moving' : 'Fire without moving')
     : x.capSq != null ? 'Charge through and capture' : x.capture ? 'Move there and capture' : 'Sail past to that square');
   return `<div class="card alert"><h3>${I.helmet} Which move?</h3><p>This piece can reach that square in more than one way.</p>
@@ -1473,7 +1498,7 @@ function traitorReady(c) {
   return G.twists.traitor && tr && !tr.used && !!E.findById(G, tr.id);
 }
 
-const setupSteps = () => [...['hiddenQueen', 'traitor', 'objective', 'mines', 'shifter'].filter((k) => G.twists[k]), ...(G.twists.history ? ['army'] : [])];
+const setupSteps = () => [...['hiddenQueen', 'traitor', 'objective', 'mines', 'shifter'].filter((k) => G.twists[k]), ...(G.twists.history ? ['army', 'heart'] : [])];
 
 function handoff(color, purpose = 'turn') {
   ui.selected = null; ui.moves = []; ui.tool = null; ui.swapFirst = null;
@@ -2094,6 +2119,7 @@ boardEl.addEventListener('pointerdown', (e) => {
     if (step === 'traitor') E.setTraitor(G, ui.viewer, i);
     if (step === 'mines') E.toggleMine(G, ui.viewer, i);
     if (step === 'shifter') E.setShifter(G, ui.viewer, i);
+    if (step === 'heart') E.setHeart(G, ui.viewer, i);
     return render();
   }
   if (canPremove()) return onPremoveDown(i, e);
@@ -2203,6 +2229,7 @@ panel.addEventListener('click', (e) => {
       return render();
     }
     case 'pick-extra': return openExtraPicker();
+    case 'heart-random': { if (currentStep() !== 'heart') return; const own = []; G.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(G, c, own[Math.floor(Math.random() * own.length)]); return render(); }
     case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army); sound('move'); } return render();
     case 'choose-move': { const m = ui.choice && ui.choice[+btn.dataset.k]; ui.choice = null; return m ? doMove(m) : render(); }
     case 'choose-cancel': ui.choice = null; ui.selected = null; ui.moves = []; return render();
@@ -2240,7 +2267,9 @@ panel.addEventListener('click', (e) => {
       if (step === 'mines') sendAct({ kind: 'setMines', color: c, squares: [...G.mines[c]] });
       if (step === 'shifter') sendAct({ kind: 'setShifter', color: c, sq: E.findById(G, G.shifter[c]).sq });
       if (step === 'army') sendAct({ kind: 'setArmy', color: c, id: G.armies[c] });
+      if (step === 'heart') sendAct({ kind: 'setHeart', color: c, sq: E.findById(G, G.hearts[c]).sq });
       ui.setupQueue[0].steps.shift();
+      if (ui.setupQueue[0].steps[0] === 'heart' && G.armies[c] !== 'pirates') ui.setupQueue[0].steps.shift(); // only pirates hide a heart
       if (ui.online) {
         if (!ui.setupQueue[0].steps.length) return markReady();
         return render();
@@ -2481,7 +2510,7 @@ function openRules() {
         <li><b>Gambler's Gambit:</b> your chance to win a capture is your piece's value divided by both pieces' values (pawn 1, knight 3, bishop 3, rook 5, queen 9). If you win, you capture normally. If you lose, your attacker is removed and the defender stays. Only a king always wins. If losing a spin leaves your king in check, you move again right away, and if you can't escape it's checkmate.</li>
         <li><b>Banana Peel:</b> a piece that stops on or runs over an enemy peel slips: it stops on the peel and slides on in the same direction until something blocks it (a capture it was heading for doesn't happen). Knights jump over peels, and kings never slip.</li>
         <li><b>"Regular chess":</b> you always hold 3 powers (hover one to read it). Using a power takes your turn, except Time Rewind, which undoes your last move and your opponent's reply so you can move again. A used power recharges for 3 of your turns, then comes back as a new random power. No power can leave your own king in check, and kings are never pushed, pulled, spun, slipped or warped.</li>
-        <li><b>Historical Chess:</b> each player is offered 3 different armies and picks one (both armies are shown). The units on the army's card replace those pieces. A shot or a burn takes a piece without moving; where a piece could reach a square two ways, the game asks which you mean. The armies: ${Object.values(E.ARMIES).map((a) => `<b>${esc(a.name)}</b> (${Object.values(a.kinds).map((k) => `${esc(E.KINDS[k].name)}: ${esc(E.KINDS[k].desc)}`).join(' ')})`).join('; ')}.</li>
+        <li><b>Historical Chess:</b> each player is offered 3 different armies and picks one (both armies are shown). The units on the army's card replace those pieces. A shot or a burn takes a piece without moving; where a piece could reach a square two ways, the game asks which you mean. The armies: ${Object.values(E.ARMIES).filter((a) => a.offer !== false).map((a) => `<b>${esc(a.name)}</b> (${Object.values(a.kinds).map((k) => `${esc(E.KINDS[k].name)}: ${esc(E.KINDS[k].desc)}`).join(' ')})`).join('; ')}.</li>
         <li><b>Hole:</b> dig a hole that both players can see. A piece that steps into it or runs across it falls in and is gone, and the hole fills up. Knights jump over holes, and kings can't walk in, but a Piston can push a king in, and that side loses. Banana peels catch everyone, even their owner's pieces (kings never slip).</li>
         <li><b>Typing Test:</b> both players type the same random passage. The faster typist (words per minute) chooses any power as an <b>extra</b>: it sits beside your 3 slots until you use it, it doesn't recharge, and extras stack. In pass &amp; play, White types first, then Black.</li>
         <li><b>Minigames:</b> Snake, Asteroid Dodge and Tug of War pop up for both players at once, and the clocks pause. In Snake, crashing loses: the last snake standing wins, and if both last the full 30 seconds, the most apples wins. Snake's prize is a Snake piece that moves like a king, a queen and a knight combined. Asteroid Dodge's prize is two moves in a row next turn. Tug of War's prize is a free push: on your turn, push one enemy piece one square before you move. In pass &amp; play, White uses W A S D (or A to tap) and Black uses the arrow keys (or L to tap).</li>
@@ -2766,8 +2795,7 @@ function armyFxFor(m) {
   const legal = E.legalMoves(G, m.from).find((x) => x.to === m.to && !!x.shoot === !!m.shoot && (x.act || null) === (m.act || null) && (x.capSq == null ? null : x.capSq) === (m.capSq == null ? null : m.capSq));
   if (!legal) return null;
   const a = armyOfKind(p.kind);
-  return { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture, act: legal.act, dest: legal.dest,
-    crown: p.kind === 'champion' && p.type === 'N' && !!legal.capture && (p.kills || 0) === 1 };
+  return { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture, act: legal.act, dest: legal.dest };
 }
 function projectile(cls, from, to, html = '', ms = 700) {
   const s = sqBox(from), t = sqBox(to);
@@ -2785,7 +2813,6 @@ function runArmyFx(fx) {
     const df = Math.sign(E.fileOf(fx.to) - E.fileOf(fx.from)), dr = Math.sign(E.rankOf(fx.to) - E.rankOf(fx.from));
     for (let f = E.fileOf(fx.from), r = E.rankOf(fx.from); f !== E.fileOf(fx.to) || r !== E.rankOf(fx.to); f += df, r += dr) line.push(E.sq(f, r));
   }
-  if (fx.crown) { setTimeout(() => { fxBox('fx-crown', [fx.to], '', 1400, col); shake('quaking', 400); }, 250); ring(fx.to, 250); return; }
   switch (fx.unit) {
     case 'galleon':
       if (!fx.shoot) break;
@@ -2794,10 +2821,13 @@ function runArmyFx(fx) {
       burst(fx.to, 480, 'fx-boomhit');
       shake('quaking', 450);
       return;
-    case 'captain':
-      if (fx.act !== 'recruit') break;
-      fxBox('fx-recruit', [fx.to], '', 1300, col);
-      ring(fx.to, 300);
+    case 'daveyjones': // the sea rises where he walks
+      fxBox('fx-ink', [fx.from], '', 1100, col);
+      setTimeout(() => fxBox('fx-splash', [fx.to], '', 1000, col), 180);
+      return;
+    case 'murmillo':
+      setTimeout(() => fxBox('fx-slash', [fx.to], '', 700, { '--ac': '#e0e0e0' }), 150);
+      ring(fx.to, 150);
       return;
     case 'retiarius':
       if (fx.act !== 'net') break;
@@ -2870,6 +2900,43 @@ function runArmyFx(fx) {
     default:
       ring(fx.to, 150);
   }
+}
+
+/** Davey Jones's heart: tell the hunter when one of their pieces stands right next to it. */
+function heartAlert() {
+  ui.heartNear = null;
+  if (!G.twists.history || ui.phase !== 'play' || G.result) { ui.nearKey = ''; return; }
+  const near = E.heartNear(G, ui.viewer);
+  ui.heartNear = near.map((i) => G.board[i].id);
+  const key = ui.heartNear.join();
+  if (key && key !== ui.nearKey) {
+    const fresh = near.filter((i) => !(ui.nearKey || '').split(',').includes(String(G.board[i].id)));
+    const i = fresh[0] != null ? fresh[0] : near[0], p = G.board[i];
+    ui.flash = `💓 Your ${PIECE_NAME[p.type].toLowerCase()} on ${E.sqName(i)} hears a heartbeat: Davey Jones's heart is within one square of it.`;
+    sound('check');
+  }
+  ui.nearKey = key;
+}
+/** After a move: Murmillo slashes (with blood) and Davey Jones's heart breaking. */
+function armyAftermath() {
+  if (!G.twists.history) return;
+  const slash = G.lastSlash, broke = G.heartBreak;
+  if (slash) setTimeout(() => {
+    fxBox('fx-slash', [slash.at], '', 800, { '--ac': '#ff1744' });
+    fxBox('fx-blood', [slash.at], '<i></i><i></i><i></i>', 1300);
+    shake('quaking', 260);
+  }, 260);
+  if (broke) setTimeout(() => {
+    fxBox('fx-heartbreak', [broke.at], '<b>❤</b>', 1600);
+    shake('quaking', 700);
+    sound('boom');
+    if (reduceMotion()) return;
+    const el = document.createElement('div');
+    el.className = 'heart-banner';
+    el.innerHTML = `<b>💔 Davey Jones's heart is destroyed</b><span>${broke.color === ui.viewer ? 'Your king' : 'Their king'} can be put in check now</span>`;
+    $('fx').appendChild(el);
+    setTimeout(() => el.remove(), 2600);
+  }, 300);
 }
 
 // ---------------------------------------------------------------- game review

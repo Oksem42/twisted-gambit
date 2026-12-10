@@ -12,6 +12,7 @@ function setup(s, c, rng = Math.random) {
   if (s.twists.traitor) E.setTraitor(s, c, pick(enemy().filter(([p]) => p.type !== 'K'), rng)[1]);
   if (s.twists.shifter) E.setShifter(s, c, pick(own().filter(([p]) => p.type !== 'K'), rng)[1]);
   if (s.twists.history) E.setArmy(s, c, pick(s.armyOffers[c], rng));
+  if (s.twists.history && s.armies[c] === 'pirates') { const own = []; s.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(s, c, own[Math.floor(rng() * own.length)]); }
   if (s.twists.mines) {
     const half = [];
     for (let i = 0; i < 64; i++) if (c === E.W ? E.rankOf(i) >= 4 : E.rankOf(i) <= 3) half.push(i);

@@ -611,25 +611,40 @@ test('raiders jump twice, strategos dashes, berserkers charge', () => {
   eq(s.board[S('a6')].type, 'R'); eq(s.board[S('a5')], null);
 });
 
-test('pirates: broadsides fire sideways, the captain recruits once', () => {
+test('pirates: broadsides fire sideways; Davey Jones cannot be checked while his heart beats', () => {
   let s = army({ e1: 'wK', h8: 'bK', a3: 'wR', f3: 'bN' }, 'w', { a3: 'galleon' });
   mv(s, 'a3', 'f3', { shoot: true });
   eq(s.board[S('a3')].type, 'R'); eq(s.board[S('f3')], null);
-  s = army({ e1: 'wK', h8: 'bK', d4: 'wN', e6: 'bR', a7: 'bP' }, 'w', { d4: 'captain' });
-  mv(s, 'd4', 'e6', { act: 'recruit' });
-  eq(s.board[S('e6')].owner, 'w'); eq(s.board[S('d4')].type, 'N');
-  mv(s, 'a7', 'a6');
-  ok(!E.legalMoves(s, S('d4')).some((m) => m.act === 'recruit'), 'only once per game');
+  s = army({ e1: 'wK', a8: 'bK', h2: 'wP', e5: 'bR', b5: 'bB', g7: 'bP' }, 'b', { e1: 'daveyjones' });
+  s.armies.w = 'pirates'; ok(E.setHeart(s, 'w', S('h2')));
+  ok(!E.inCheck(s.board, 'w'), 'rook on the e-file does not check him');
+  mv(s, 'b5', 'c4'); // black to move
+  ok(E.legalMoves(s, S('e1')).some((m) => m.to === S('e2')), 'he can walk into attacked squares');
 });
-test('gladiators: a net freezes a piece for one turn; the champion is crowned', () => {
-  let s = army({ e1: 'wK', h8: 'bK', d4: 'wP', e5: 'bN' }, 'w', { d4: 'retiarius' });
+test('the heart: capturing it makes Davey Jones mortal, and hunters sense it', () => {
+  const s = army({ e1: 'wK', a8: 'bK', d4: 'wN', e8: 'bR', c6: 'bQ' }, 'b', { e1: 'daveyjones' });
+  s.armies.w = 'pirates'; E.setHeart(s, 'w', S('d4'));
+  ok(E.heartNear(s, 'b').length === 0, 'nothing near yet');
+  mv(s, 'c6', 'c5');
+  eq(E.heartNear(s, 'b').join(), String(S('c5')));
+  mv(s, 'e1', 'f1'); mv(s, 'c5', 'd4');
+  ok(s.heartBroken.w, 'heart destroyed');
+  mv(s, 'f1', 'g2'); mv(s, 'e8', 'g8');
+  ok(E.inCheck(s.board, 'w'), 'now he can be checked');
+});
+test('gladiators: the Retiarius knight nets; Murmillos slash pieces walking past', () => {
+  let s = army({ e1: 'wK', h8: 'bK', d4: 'wN', e5: 'bN' }, 'w', { d4: 'retiarius' });
   mv(s, 'd4', 'e5', { act: 'net' });
-  eq(s.board[S('e5')].owner, 'b'); eq(E.legalMoves(s, S('e5')).length, 0);
+  eq(E.legalMoves(s, S('e5')).length, 0);
   mv(s, 'h8', 'g8'); mv(s, 'e1', 'd1');
   ok(E.legalMoves(s, S('e5')).length > 0, 'free again');
-  s = army({ e1: 'wK', h8: 'bK', b1: 'wN', c3: 'bP', e4: 'bB', a7: 'bP' }, 'w', { b1: 'champion' });
-  mv(s, 'b1', 'c3'); mv(s, 'a7', 'a6'); mv(s, 'c3', 'e4');
-  eq(s.board[S('e4')].type, 'Q');
+  s = army({ e1: 'wK', h8: 'bK', d4: 'wP', a5: 'bR', h4: 'wB', b2: 'wP' }, 'b', { d4: 'murmillo' });
+  mv(s, 'a5', 'h5'); // passes e5 and c5, next to the Murmillo on d4
+  ok(s.bleed.some((n) => n.id === s.board[S('h5')].id), 'slashed');
+  mv(s, 'b2', 'b3');
+  ok(!E.legalMoves(s, S('h5')).some((m) => m.capture), "can't capture while bleeding");
+  mv(s, 'h5', 'h6'); mv(s, 'b3', 'b4');
+  ok(E.legalMoves(s, S('h6')).some((m) => m.to === S('h4') && m.capture), 'healed');
 });
 test('musketeers stand together; the musket captain shoots next door', () => {
   let s = army({ e1: 'wK', h8: 'bK', d4: 'wP', e4: 'wP', c5: 'bP' }, 'b', { d4: 'musketeer', e4: 'musketeer' });
