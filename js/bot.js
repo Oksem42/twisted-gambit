@@ -59,7 +59,7 @@ function chooseAction(s, rng = Math.random) {
   if (choice.type !== 'move') return choice;
 
   const move = { from: choice.move.from, to: choice.move.to, traitor: !!choice.move.traitor, shoot: choice.move.shoot || undefined, act: choice.move.act || undefined, capSq: choice.move.capSq != null ? choice.move.capSq : undefined };
-  if (choice.move.promo) move.promo = pick(E.PROMOTIONS, rng);
+  if (choice.move.promo) move.promo = pick(E.promoOptions(s, me), rng);
   // Prophecy: foresee the reply after this move.
   if (E.prophecyReady(s, me) && s.bonusPending !== me && s.bonusNow !== me && rng() < 0.5) {
     const after = structuredClone(s);

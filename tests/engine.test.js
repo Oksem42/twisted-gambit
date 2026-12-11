@@ -664,6 +664,23 @@ test("shaolin: kung fu throws an enemy back; knights can't take monks", () => {
   s = army({ e1: 'wK', h8: 'bK', d4: 'wP', c6: 'bN' }, 'b', { d4: 'monk' });
   ok(!E.legalMoves(s, S('c6')).some((m) => m.to === S('d4')), 'monk is safe from knights');
 });
+test("pawns can promote into their army's special pieces (not a special pawn or king)", () => {
+  let s = army({ e1: 'wK', h6: 'bK', b7: 'wP' }, 'w', {});
+  s.armies.w = 'pirates';
+  eq(E.promoOptions(s, 'w').join(), 'Q,R,B,N,galleon');
+  mv(s, 'b7', 'b8', { promo: 'galleon' });
+  eq(s.board[S('b8')].type, 'R'); eq(s.board[S('b8')].kind, 'galleon');
+  eq(s.history[0].text, 'b8=Galleon');
+  s = army({ e1: 'wK', h8: 'bK', b7: 'wP' }, 'w', { b7: 'murmillo' });
+  s.armies.w = 'gladiators';
+  eq(E.promoOptions(s, 'w').join(), 'Q,R,B,N,retiarius', 'no Murmillo: it is a pawn');
+  mv(s, 'b7', 'b8', { promo: 'galleon' }); // another army's piece: falls back to a queen
+  eq(s.board[S('b8')].type, 'Q'); eq(s.board[S('b8')].kind, undefined);
+  s = army({ e1: 'wK', h8: 'bK', b7: 'wP' }, 'w', {});
+  s.armies.w = 'sparta';
+  eq(E.promoOptions(s, 'w').join(), 'Q,R,B,N', 'Sparta has only a special pawn and king');
+  eq(E.promoOptions(E.newGame({}), 'w').join(), 'Q,R,B,N', 'normal chess');
+});
 
 globalThis.TGTestResults = results;
 

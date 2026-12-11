@@ -158,6 +158,12 @@ function setArmy(s, c, id, any = false) { // any: the dev panel can pick any arm
   return true;
 }
 
+/** What `c`'s pawns can promote to: the usual four, plus (Historical Chess) the army's special pieces that aren't pawns or kings. */
+function promoOptions(s, c) {
+  const a = s.twists.history && s.armies && ARMIES[s.armies[c]];
+  return a ? [...PROMOTIONS, ...Object.values(a.kinds).filter((k) => PROMOTIONS.includes(KINDS[k].base))] : PROMOTIONS.slice();
+}
+
 /** Pirates: hide Davey Jones's heart in one of your pieces (not the king). Only you know which. */
 function setHeart(s, c, i) {
   const p = s.board[i];
@@ -709,7 +715,12 @@ function applyMove(s, m, ctrl, promo) {
   s.halfmove = wasPawn || victim ? 0 : s.halfmove + 1;
   let promoted = false;
   if (rankOf(m.to) === lastRank(p.owner)) {
-    if (p.type === 'P') { p.type = PROMOTIONS.includes(promo) ? promo : 'Q'; promoted = true; s.stats[p.owner].promotions++; delete p.kind; }
+    if (p.type === 'P') {
+      const to = promoOptions(s, p.owner).includes(promo) ? promo : 'Q';
+      delete p.kind;
+      if (KINDS[to]) { p.type = KINDS[to].base; p.kind = to; } else p.type = to; // an army special piece, or a normal one
+      promoted = true; s.stats[p.owner].promotions++;
+    }
     if (p.shown === 'P') { if (!promoted) revealed = true; p.shown = p.type; }
   }
   if (victim && s.shifter[p.owner] === p.id && victim.type !== 'K') {
@@ -728,7 +739,7 @@ function applyMove(s, m, ctrl, promo) {
   if (m.castle) text = m.castle === 'K' ? 'O-O' : 'O-O-O';
   else if (seen === 'P' || (promoted && shownBefore === 'P')) text = `${victim ? FILES[fileOf(m.from)] + 'x' : ''}${sqName(m.to)}`;
   else text = `${seen}${victim ? 'x' : ''}${sqName(m.to)}`;
-  if (promoted && p.shown === p.type) text += '=' + p.type;
+  if (promoted && p.shown === p.type) text += '=' + (p.kind ? KINDS[p.kind].name : p.type);
   if (revealed) text += ' (revealed)';
   if (boom === 'exploded') text += ' [boom]';
   if (boom === 'fizzled') text += ' (mine fizzled)';
@@ -1528,7 +1539,7 @@ function timeout(s, c) {
 function agreeDraw(s) { end(s, null, 'agreement'); }
 
 globalThis.TGEngine = {
-  W, B, other, FILES, sq, fileOf, rankOf, sqName, PIECE_NAME, PIECE_VALUE, PROMOTIONS, OBJECTIVES, objectiveById,
+  W, B, other, FILES, sq, fileOf, rankOf, sqName, PIECE_NAME, PIECE_VALUE, PROMOTIONS, promoOptions, OBJECTIVES, objectiveById,
   newGame, prophecyReady, prophecyWait, PROPHECY_RECHARGE, setHiddenQueen, setTraitor, toggleMine, setMines, setShifter, MINES, findById, legalMoves, hasAnyMove, canSwap, inCheck, kingSq, makeMove, doSwap,
   POWERS, POWER_RECHARGE, powerAt, powerSlots, claimExtra, powerOptions, usePower, finishMinigame, freePushOptions, freePush,
   ARMIES, KINDS, setArmy, setHeart, heartNear, attackers, PRICES, spinOdds, previewSpin, legalDrops, buyPiece, premoveTargets, resign, agreeDraw, timeout, canCheckmate, positionKey, insufficientMaterial,

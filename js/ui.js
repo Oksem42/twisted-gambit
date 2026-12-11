@@ -736,7 +736,12 @@ function renderPromo() {
   el.style.top = row === 0 ? '0' : 'auto';
   el.style.bottom = row === 0 ? 'auto' : '0';
   el.classList.toggle('up', row !== 0);
-  el.innerHTML = E.PROMOTIONS.map((t) => `<button data-promo="${t}" title="${PIECE_NAME[t]}">${pieceSVG(t, color)}</button>`).join('')
+  const ac = G.twists.history && G.armies[color] ? E.ARMIES[G.armies[color]].color : '';
+  el.innerHTML = E.promoOptions(G, color).map((t) => {
+    const k = E.KINDS[t]; // an army special piece
+    return k ? `<button data-promo="${t}" class="army" style="--ac:${ac}" title="${esc(k.name)}: ${esc(k.desc)}">${pieceSVG(k.base, color, t)}</button>`
+      : `<button data-promo="${t}" title="${PIECE_NAME[t]}">${pieceSVG(t, color)}</button>`;
+  }).join('')
     + '<button data-promo="x" class="x" title="Cancel">✕</button>';
   el.classList.remove('hidden');
 }
@@ -1156,7 +1161,9 @@ function armyUnitsCard() {
         : c === ui.viewer && f ? `<div class="heart-status">❤ Heart beating, hidden in your ${PIECE_NAME[f.piece.type].toLowerCase()} on ${E.sqName(f.sq)}</div>`
         : '<div class="heart-status">❤ Heart beating, hidden in one of these pieces. Capture it to make him mortal.</div>';
     }
-    return `<div class="army-side" style="--ac:${a.color}"><div class="army-side-head">${armyEmblem(id, 26)}<b>${esc(a.name)}</b><span class="muted">${who}</span></div>${units}${heart}</div>`;
+    const promos = E.promoOptions(G, c).filter((t) => E.KINDS[t]).map((t) => E.KINDS[t].name).map((n) => `${/^[AEIOU]/.test(n) ? 'an' : 'a'} ${esc(n)}`);
+    const promo = promos.length ? `<div class="army-promo muted">♛ Pawns can also promote to ${promos.join(' or ')}</div>` : '';
+    return `<div class="army-side" style="--ac:${a.color}"><div class="army-side-head">${armyEmblem(id, 26)}<b>${esc(a.name)}</b><span class="muted">${who}</span></div>${units}${promo}${heart}</div>`;
   };
   return `<div class="card army-units"><h3>${I.helmet} Special units</h3>${side(me, 'You')}${side(foe, nm(foe))}</div>`;
 }
@@ -1952,7 +1959,11 @@ function preBoard() {
     const p = b[q.from];
     if (!p) break;
     const moved = { ...p, moved: true };
-    if (moved.type === 'P' && E.rankOf(q.to) === (moved.owner === W ? 7 : 0)) { moved.type = moved.shown = q.promo || 'Q'; } // the piece you picked
+    if (moved.type === 'P' && E.rankOf(q.to) === (moved.owner === W ? 7 : 0)) { // the piece you picked
+      const k = E.KINDS[q.promo];
+      moved.type = moved.shown = k ? k.base : q.promo || 'Q';
+      if (k) moved.kind = q.promo; else delete moved.kind;
+    }
     b[q.from] = null;
     b[q.to] = moved;
     if (q.castle) { b[q.castle[1]] = { ...b[q.castle[0]], moved: true }; b[q.castle[0]] = null; }
@@ -2542,7 +2553,7 @@ function openRules() {
         <li><b>Gambler's Gambit:</b> your chance to win a capture is your piece's value divided by both pieces' values (pawn 1, knight 3, bishop 3, rook 5, queen 9). If you win, you capture normally. If you lose, your attacker is removed and the defender stays. Only a king always wins. If losing a spin leaves your king in check, you move again right away, and if you can't escape it's checkmate.</li>
         <li><b>Banana Peel:</b> a piece that stops on or runs over an enemy peel slips: it stops on the peel and slides on in the same direction until something blocks it (a capture it was heading for doesn't happen). Knights jump over peels, and kings never slip.</li>
         <li><b>"Regular chess":</b> you always hold 3 powers (hover one to read it). Using a power takes your turn, except Time Rewind, which undoes your last move and your opponent's reply so you can move again. A used power recharges for 3 of your turns, then comes back as a new random power. No power can leave your own king in check, and kings are never pushed, pulled, spun, slipped or warped.</li>
-        <li><b>Historical Chess:</b> each player is offered 3 different armies and picks one (both armies are shown). The units on the army's card replace those pieces. A shot or a burn takes a piece without moving; where a piece could reach a square two ways, the game asks which you mean. The armies: ${Object.values(E.ARMIES).filter((a) => a.offer !== false).map((a) => `<b>${esc(a.name)}</b> (${Object.values(a.kinds).map((k) => `${esc(E.KINDS[k].name)}: ${esc(E.KINDS[k].desc)}`).join(' ')})`).join('; ')}.</li>
+        <li><b>Historical Chess:</b> each player is offered 3 different armies and picks one (both armies are shown). The units on the army's card replace those pieces. A shot or a burn takes a piece without moving; where a piece could reach a square two ways, the game asks which you mean. A pawn that promotes can also become one of its army's special pieces (not a special pawn or king). The armies: ${Object.values(E.ARMIES).filter((a) => a.offer !== false).map((a) => `<b>${esc(a.name)}</b> (${Object.values(a.kinds).map((k) => `${esc(E.KINDS[k].name)}: ${esc(E.KINDS[k].desc)}`).join(' ')})`).join('; ')}.</li>
         <li><b>Hole:</b> dig a hole that both players can see. A piece that steps into it or runs across it falls in and is gone, and the hole fills up. Knights jump over holes, and kings can't walk in, but a Piston can push a king in, and that side loses. Banana peels catch everyone, even their owner's pieces (kings never slip).</li>
         <li><b>Typing Test:</b> both players type the same random passage. The faster typist (words per minute) chooses any power as an <b>extra</b>: it sits beside your 3 slots until you use it, it doesn't recharge, and extras stack. In pass &amp; play, White types first, then Black.</li>
         <li><b>Minigames:</b> Snake, Asteroid Dodge and Tug of War pop up for both players at once, and the clocks pause. In Snake, crashing loses: the last snake standing wins, and if both last the full 30 seconds, the most apples wins. Snake's prize is a Snake piece that moves like a king, a queen and a knight combined. Asteroid Dodge's prize is two moves in a row next turn. Tug of War's prize is a free push: on your turn, push one enemy piece one square before you move. In pass &amp; play, White uses W A S D (or A to tap) and Black uses the arrow keys (or L to tap).</li>
@@ -3026,7 +3037,7 @@ function frameMove(i) {
   const mover = a.board[b.lastMove.from], landed = b.board[b.lastMove.to];
   if (!mover || mover.owner !== color) return { special: true, color, hIdx };
   const move = { from: b.lastMove.from, to: b.lastMove.to };
-  if (mover.type === 'P' && landed && landed.type !== 'P' && E.rankOf(move.to) === (color === W ? 7 : 0)) move.promo = landed.type;
+  if (mover.type === 'P' && landed && landed.type !== 'P' && E.rankOf(move.to) === (color === W ? 7 : 0)) move.promo = landed.kind || landed.type;
   return { move, color, hIdx };
 }
 /** A real sacrifice: a piece (not a pawn) left where the opponent can take it for less than it's worth. */

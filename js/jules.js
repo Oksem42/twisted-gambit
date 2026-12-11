@@ -715,7 +715,8 @@ function historyChoose(G, ms) {
   const c = G.turn, moves = [];
   G.board.forEach((p, i) => { if (p && p.owner === c) for (const m of E.legalMoves(G, i)) moves.push(m); });
   if (!moves.length) return null;
-  const toAct = (m) => ({ from: m.from, to: m.to, promo: m.promo ? 'Q' : undefined, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined });
+  const queen = E.promoOptions(G, c).find((k) => E.KINDS[k] && E.KINDS[k].base === 'Q') || 'Q'; // Greek Fire beats a plain queen
+  const toAct = (m) => ({ from: m.from, to: m.to, promo: m.promo ? queen : undefined, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined });
   deadline = Date.now() + ms;
   let done = null;
   try {
