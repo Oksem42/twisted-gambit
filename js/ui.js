@@ -418,10 +418,13 @@ function applyRemote(a) {
       case 'setTraitor': E.setTraitor(G, a.color, a.sq); break;
       case 'setMines': E.setMines(G, a.color, a.squares); break;
       case 'setShifter': E.setShifter(G, a.color, a.sq); break;
-      case 'setArmy': E.setArmy(G, a.color, a.id, true); break; // the opponent may have used the dev panel
+      case 'setArmy': // only one of the 3 armies they were offered
+        ui.badArmy = !E.setArmy(G, a.color, a.id);
+        break;
       case 'setHeart': E.setHeart(G, a.color, a.sq); break;
       case 'ready':
         if (a.gid && G.gid && a.gid !== G.gid) return; // from the previous game
+        if (ui.badArmy) return;
         ui.ready[a.color] = true; return checkReady();
       case 'move': {
         if (a.t != null) ui.clock[G.turn] = Math.min(TIME_CONTROL, a.t);
@@ -1039,6 +1042,10 @@ function secretItems(c) {
 
 function setupCard() {
   const c = ui.viewer, step = currentStep();
+  if (ui.badArmy) {
+    return `<div class="card alert"><h3>${I.warn} This game can’t start</h3><p>${nm(other(c))} picked an army they weren’t offered. Ask them to reload the page, then start a new game.</p>
+      <button class="btn" data-act="leave-online">Leave game</button></div>`;
+  }
   if (!step) {
     return `<div class="card"><h3><span class="spinner"></span>Waiting for ${nm(other(c))}</h3>
       <p>Your setup is locked in. The game starts as soon as your opponent finishes their secret setup.</p></div>`;
@@ -1068,8 +1075,8 @@ function setupCard() {
   if (step === 'army') {
     return `<div class="card alert">${head}<h3 data-act="dev-tap">${I.helmet} Choose your army</h3>
       <p>Your opponent sees which army you pick. The units on each card replace those pieces in your army.</p>
-      ${ui.devArmies ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
-      <div class="army-list ${ui.devArmies ? 'dev' : ''}">${(ui.devArmies ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
+      ${devArmies() ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
+      <div class="army-list ${devArmies() ? 'dev' : ''}">${(devArmies() ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
       <button class="btn primary big" data-act="confirm" ${G.armies[c] ? '' : 'disabled'}>${G.armies[c] ? `Lead the ${esc(E.ARMIES[G.armies[c]].name)}` : 'Pick an army'}</button></div>`;
   }
   if (step === 'heart') {
@@ -1714,7 +1721,7 @@ let handoffTimer = null;
 /** Clear everything a previous game might have left running, so a new game always starts playable. */
 function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
-  ui.plain = false;
+  ui.plain = false; ui.badArmy = false;
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
   ui.frames = []; ui.review = null; ui.analysis = null; ui.armyIntro = false; ui.choice = null;
@@ -2269,7 +2276,7 @@ panel.addEventListener('click', (e) => {
     }
     case 'pick-extra': return openExtraPicker();
     case 'heart-random': { if (currentStep() !== 'heart') return; const own = []; G.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(G, c, own[Math.floor(Math.random() * own.length)]); return render(); }
-    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, ui.devArmies); sound('move'); } return render();
+    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, devArmies()); sound('move'); } return render();
     case 'dev-tap': { const now = Date.now(); ui.devTaps = (ui.devTaps || []).filter((x) => now - x < 2500).concat(now); if (ui.devTaps.length >= 7) { ui.devTaps = []; devOn(); } return; }
     case 'dev-close': // back to the 3 normal choices; drop a pick that wasn't one of them
       ui.devArmies = false;
@@ -2387,13 +2394,15 @@ modal.addEventListener('click', (e) => { if (e.target === modal || e.target.clos
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) cancelLobby(); });
 // Dev panel: type the secret code on the army selection screen to choose from every army.
 // Works from any screen (menus, the mode picker, the army screen): once on, every army screen lists all armies.
+// Never in online games: those can be rated, so both players choose from their 3 offers.
+const devArmies = () => !!ui.devArmies && !ui.online;
 let devTyped = '';
 function devOn() {
   if (ui.devArmies) return;
   ui.devArmies = true;
   sound('end');
   const t = $('toast');
-  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
+  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army, except in online games.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
   t.classList.remove('hidden');
   t.querySelector('[data-t="ok"]').onclick = () => t.classList.add('hidden');
   setTimeout(() => t.classList.add('hidden'), 4000);
