@@ -12,7 +12,7 @@ const FlyUI = globalThis.TGFlyUI;
 const BOTS = {
   v1: { engine: Bot, name: Bot.NAME, tag: 'A friendly sparring partner', icon: I.robot },
   jules: { engine: Jules, name: Jules.NAME, tag: 'Best chess player of all time', icon: I.crown },
-  fly: { engine: Fly, get name() { return Fly.NAME; }, get tag() { return Fly.lessons() ? `${Fly.stage()}: ${Fly.lessons()} lesson${Fly.lessons() === 1 ? '' : 's'} so far. You are its teacher` : 'Has a real fly’s brain and knows nothing yet. You teach it'; }, icon: I.fly },
+  fly: { engine: Fly, get name() { return Fly.NAME; }, get tag() { return Fly.lessons() ? `${Fly.stage()}: ${Fly.lessons()} lesson${Fly.lessons() === 1 ? '' : 's'} so far. You are its teacher` : 'A brain modelled on a real fly’s, and it knows nothing yet. You teach it'; }, icon: I.fly },
 };
 const { W, B, other, PIECE_NAME } = E;
 const COLOR = { w: 'White', b: 'Black' };
