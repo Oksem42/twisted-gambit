@@ -1,9 +1,10 @@
 (function () {
-// The Fly: a small living creature that starts out knowing nothing about chess and learns only from its teacher.
+// The Fly: a small living creature that starts out knowing nothing about chess and learns only from its teacher and its results.
 // Its brain follows the fruit fly's learning circuit (wiring numbers from Virtual Fly Brain, see fly-data.js):
 //   optic lobes see a move -> ~5% of 2,000 Kenyon cells fire -> output neurons vote "go" or "stay away".
 //   Sugar releases dopamine from the PAM cells, which weakens the "stay away" links that were just active;
-//   a zap releases it from the PPL1 cells, which weakens the "go" links. Nothing else ever changes the brain.
+//   a zap releases it from the PPL1 cells, which weakens the "go" links. Winning or losing a game does the same, more gently, to
+//   the moves that led there. Nothing else ever changes the brain.
 const E = globalThis.TGEngine, Bot = globalThis.TGBot, D = globalThis.TGFlyData;
 
 const rngFrom = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -140,7 +141,8 @@ function senseMove(s, m, me, seen) {
 // ---------------------------------------------------------------- the fly's life
 const KEY = 'tg.fly', HOUR = 36e5;
 const b64 = (u8) => { let t = ''; for (let i = 0; i < u8.length; i += 4096) t += String.fromCharCode(...u8.subarray(i, i + 4096)); return btoa(t); };
-const newLife = () => ({ v: 1, name: 'The Fly', born: Date.now(), at: Date.now(), hunger: 0.45, energy: 0.9, mood: 0.1, fear: 0, asleep: false, good: 0, bad: 0, recent: [], fresh: [], slept: 0, games: { win: 0, loss: 0, draw: 0 } });
+const newLife = () => ({ v: 1, name: 'The Fly', born: Date.now(), at: Date.now(), mood: 0.1, fear: 0, good: 0, bad: 0, recent: [], games: { win: 0, loss: 0, draw: 0 } });
+let played = []; // every move it made this game, for when the result comes in
 let life = null, lastMove = null, lastAct = null, saveTimer = null;
 const listeners = new Set();
 const tell = (what, data) => listeners.forEach((f) => { try { f(what, data); } catch (e) { console.error(e); } });
@@ -157,30 +159,16 @@ function load() {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (d && d.v === 1 && d.w) {
       const bin = atob(d.w); delete d.w;
-      if (bin.length === KC * MBON.length) { for (let i = 0; i < bin.length; i++) w[Math.floor(i / KC)][i % KC] = bin.charCodeAt(i) / 255; Object.assign(life, d); }
+      if (bin.length === KC * MBON.length) { for (let i = 0; i < bin.length; i++) w[Math.floor(i / KC)][i % KC] = bin.charCodeAt(i) / 255; for (const k of Object.keys(life)) if (k in d) life[k] = d[k]; }
     }
   } catch { /* start fresh */ }
 }
-/** Time passes: it gets hungry and tired, fear fades, and sleep refreshes it. Works for any gap, so it lives on while you're away. */
+/** Time passes: fear fades and its mood settles. */
 function tick() {
   const now = Date.now(), dt = Math.max(0, now - life.at) / HOUR; life.at = now;
-  const away = dt > 0.3;
-  if (away) { // it looked after itself: napped, went over its lessons, and got hungry
-    const n = life.fresh.length; while (life.fresh.length) rehearse(1);
-    life.asleep = false; life.energy = 1; life.hunger = clamp(life.hunger + dt / 9, 0, 1); life.fear = 0; life.mood *= 0.5;
-    life.awayNote = n ? `While you were away I slept, and dreamt about ${n} lesson${n === 1 ? '' : 's'}.` : 'You were gone a while. I had a nap.';
-    save();
-  } else {
-    life.hunger = clamp(life.hunger + dt / 3);
-    life.energy = clamp(life.energy + (life.asleep ? dt * 12 : -dt / 2.5));
-    life.fear = clamp(life.fear - dt * 20);
-    life.mood += (0.1 - life.hunger * 0.4 - life.mood) * Math.min(1, dt * 4);
-    if (life.asleep && life.energy >= 1 && !life.fresh.length) wake();
-  }
+  life.fear = clamp(life.fear - dt * 20);
+  life.mood += (0.1 - life.mood) * Math.min(1, dt * 4);
 }
-function wake() { if (life.asleep) { life.asleep = false; tell('wake'); } }
-/** Asleep, the brain plays the day's lessons again and they sink in deeper. */
-function rehearse(n) { for (let i = 0; i < n && life.fresh.length; i++) { const [kcs, sign] = life.fresh.shift(); dopamine(kcs, sign, 0.3 * surprise(kcs, sign)); life.slept++; if (life.asleep) tell('dream', { kcs, sign }); } }
 
 const STAGES = [[0, 'Newborn'], [8, 'Curious'], [25, 'Learner'], [60, 'Clever'], [120, 'Sharp'], [250, 'Brilliant'], [500, 'Genius']];
 const lessons = () => life.good + life.bad;
@@ -198,14 +186,14 @@ function softPick(list, sharp) {
 /** Its next action. Every legal move is looked at, each one lights up its own set of memory cells, and they vote. */
 function chooseAction(s) {
   if (!life) load();
-  tick(); wake();
+  tick();
   const me = s.turn, list = [];
   if (s.ply < 2) seenBy.lastId = null;
   const extra = s.twists.powers || s.twists.gambler || s.twists.swap || s.twists.traitor ? Bot.chooseAction(s) : null;
   if (extra && (extra.type !== 'move' || extra.move.traitor)) { // twists (powers, swaps, purchases): it just tries things
     const kcs = kenyon([['BODY', 'try ' + (extra.type === 'move' ? 'traitor' : extra.type), 3]]);
     lastMove = { kcs, value: valueOf(kcs), tags: [], taught: 0, what: { power: 'use a power', swap: 'swap two pieces', buy: 'buy a piece', move: 'use the traitor' }[extra.type], ply: s.ply };
-    tell('think', lastMove);
+    played.push(lastMove); tell('think', lastMove);
     return extra;
   }
   s.board.forEach((p, i) => {
@@ -216,16 +204,15 @@ function chooseAction(s) {
     }
   });
   if (!list.length) return Bot.chooseAction(s);
-  // A tired or frightened fly is less careful; a taught one trusts its feelings more.
-  const sharp = (16 + Math.min(34, lessons() / 4)) * (0.55 + 0.45 * Math.min(1, life.energy * 2)) * (1 - 0.35 * life.fear);
+  // A frightened fly is less careful; a taught one trusts its feelings more.
+  const sharp = (16 + Math.min(34, lessons() / 4)) * (1 - 0.35 * life.fear);
   const pick = softPick(list, sharp);
   seenBy.lastId = pick.id;
   const top = []; // the moves it was torn between, one line each
   for (const x of [pick, ...list.slice().sort((a, b) => b.value - a.value)]) { if (top.length < 3 && !top.some((y) => y.m.from === x.m.from && y.m.to === x.m.to)) top.push(x); }
   const label = (x) => ({ text: `${x.type === 'P' ? '' : x.type}${E.sqName(x.m.to)}`, value: clamp(x.value, -1, 1), tags: x.tags });
   lastMove = { kcs: pick.kcs, value: pick.raw, force: pick.force, tags: pick.tags, taught: 0, what: label(pick).text, options: top.map(label), looked: list.length, ply: s.ply };
-  life.energy = clamp(life.energy - 0.004);
-  tell('think', lastMove); saveSoon();
+  played.push(lastMove); tell('think', lastMove); saveSoon();
   const m = pick.m;
   return { type: 'move', move: { from: m.from, to: m.to, promo: m.promo, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
 }
@@ -237,14 +224,11 @@ function teach(kind, sign) {
   const x = kind === 'act' ? lastAct : lastMove;
   if (!x || x.taught) return null;
   x.taught = sign;
-  // Like real flies: sugar teaches best when hungry, and a surprise teaches more than something already known.
-  const hungry = sign > 0 ? 0.75 + 0.5 * life.hunger : 1;
   const before = x.value;
-  dopamine(x.kcs, sign, surprise(x.kcs, sign) * hungry);
+  dopamine(x.kcs, sign, surprise(x.kcs, sign)); // like real flies, a surprise teaches more than something already known
   x.value = valueOf(x.kcs);
-  life.fresh.push([x.kcs, sign]); if (life.fresh.length > 40) life.fresh.shift();
   if (kind !== 'act') { life.recent.push(sign); if (life.recent.length > 20) life.recent.shift(); }
-  if (sign > 0) { life.good++; life.hunger = clamp(life.hunger - 0.06); life.mood = clamp(life.mood + 0.3, -1, 1); life.fear = clamp(life.fear - 0.2); }
+  if (sign > 0) { life.good++; life.mood = clamp(life.mood + 0.3, -1, 1); life.fear = clamp(life.fear - 0.2); }
   else { life.bad++; life.mood = clamp(life.mood - 0.3, -1, 1); life.fear = clamp(life.fear + 0.3); }
   saveSoon();
   const out = { kind, sign, before, after: x.value, force: x.force || 1, tags: x.tags, what: x.what, kcs: x.kcs };
@@ -267,32 +251,41 @@ const ACTS = {
   dance: { say: ['Left wing, right wing!', 'This is my dance.'], what: 'did a dance', secs: 5 },
   glass: { say: ['Bonk. Why is the air hard?', 'Bonk. Bonk. Bonk.'], what: 'bumped its head on the glass', secs: 5 },
   stare: { say: ['I can see you. 760 times per eye.', 'You are very big.'], what: 'stared at you', secs: 5 },
-  nap: { say: ['Zzz…'], what: 'took a nap', secs: 20 },
-  eat: { say: ['Mmm. Sugar.'], what: 'ate the sugar', secs: 5 },
 };
-let food = 0;
-const feeling = () => (life.asleep ? 'asleep' : life.fear > 0.45 ? 'scared' : life.hunger > 0.75 ? 'hungry' : life.energy < 0.25 ? 'sleepy' : life.mood > 0.3 ? 'happy' : life.mood < -0.35 ? 'sad' : 'calm');
-/** Pick something to do: body needs push it, taught likes and dislikes steer it, and a bit of chance. */
+const feeling = () => (life.fear > 0.45 ? 'scared' : life.mood > 0.3 ? 'happy' : life.mood < -0.35 ? 'sad' : 'calm');
+/** Pick something to do: its mood pushes it, taught likes and dislikes steer it, and a bit of chance. */
 function nextAct() {
   tick();
-  const h = new Date().getHours(), night = h >= 22 || h < 7, urge = { walk: 0.5, groom: 0.3, fly: 0.3 + life.mood * 0.4, dance: life.mood * 1.2 - 0.2, glass: 0.2 + life.fear, stare: 0, nap: (1 - life.energy) * 3.4 - (night ? 0.9 : 1.9), eat: food ? 1 + life.hunger * 4 : -99 };
+  const urge = { walk: 0.5, groom: 0.3, fly: 0.3 + life.mood * 0.4, dance: life.mood * 1.2 - 0.2, glass: 0.2 + life.fear, stare: 0 };
   const list = Object.keys(ACTS).map((id) => { const kcs = kenyon([['BODY', 'do ' + id, 3], ['BODY', 'feel ' + feeling(), 0.4]]), value = valueOf(kcs); return { id, kcs, felt: value, value: urge[id] + value * 5 }; });
   const x = softPick(list, 1.6), a = ACTS[x.id];
-  if (x.id === 'nap') { life.asleep = true; tell('sleep'); }
-  if (x.id === 'eat') { food = Math.max(0, food - 1); life.hunger = clamp(life.hunger - 0.35); life.mood = clamp(life.mood + 0.15, -1, 1); }
   lastAct = { id: x.id, kcs: x.kcs, value: x.felt, tags: [], taught: 0, what: a.what, secs: a.secs, say: a.say[Math.floor(Math.random() * a.say.length)] };
   saveSoon(); tell('act', lastAct);
   return lastAct;
 }
-function result(outcome) { life.games[outcome]++; life.mood = clamp(life.mood + (outcome === 'win' ? 0.5 : outcome === 'loss' ? -0.2 : 0), -1, 1); save(); tell('result', outcome); }
-function reset() { const name = life.name; w = blank(); life = newLife(); life.name = name; lastMove = lastAct = null; food = 0; save(); tell('reset'); }
+/** The game is over. A win releases sugar dopamine and a loss shock dopamine for the moves that led there:
+    strongest for the last ones, fading towards the opening. Moves you judged yourself keep your verdict. */
+const RESULT = { strength: 0.15, fade: 0.9 };
+function learnFromResult(outcome) {
+  const sign = outcome === 'win' ? 1 : outcome === 'loss' ? -1 : 0, moves = played; played = [];
+  if (!sign) return null;
+  let n = 0, strength = RESULT.strength; const cells = new Set();
+  for (let i = moves.length - 1; i >= 0 && strength > 0.01; i--, strength *= RESULT.fade) {
+    const x = moves[i]; if (x.taught) continue;
+    dopamine(x.kcs, sign, strength * surprise(x.kcs, sign)); x.value = valueOf(x.kcs); n++;
+    for (const k of x.kcs) cells.add(k);
+  }
+  return n ? { sign, n, kcs: [...cells] } : null;
+}
+function result(outcome) { const lesson = learnFromResult(outcome); life.games[outcome]++; life.mood = clamp(life.mood + (outcome === 'win' ? 0.5 : outcome === 'loss' ? -0.2 : 0), -1, 1); save(); tell('result', { outcome, lesson }); return lesson; }
+function reset() { const name = life.name; w = blank(); life = newLife(); life.name = name; lastMove = lastAct = null; played = []; save(); tell('reset'); }
 
 load();
 globalThis.TGFly = {
-  get NAME() { return life.name; }, setup, chooseAction, acceptsDraw, teach, nextAct, beliefs, result, reset, tick, wake, rehearse, feeling, stage, nextStage, lessons, votes, valueOf, save, SEES, MBON, KC, ACTIVE, kcType,
-  get life() { return life; }, get lastMove() { return lastMove; }, get lastAct() { return lastAct; }, feed() { food = Math.min(3, food + 1); wake(); tell('food'); }, get food() { return food; },
+  get NAME() { return life.name; }, setup, chooseAction, acceptsDraw, teach, nextAct, beliefs, result, reset, tick, feeling, stage, nextStage, lessons, votes, valueOf, save, SEES, MBON, KC, ACTIVE, kcType,
+  get life() { return life; }, get lastMove() { return lastMove; }, get lastAct() { return lastAct; },
   rename(n) { life.name = String(n).trim().slice(0, 16) || 'The Fly'; save(); tell('name'); },
-  newGame() { lastMove = null; seenBy.lastId = null; }, on(f) { listeners.add(f); return () => listeners.delete(f); },
+  newGame() { lastMove = null; played = []; seenBy.lastId = null; }, on(f) { listeners.add(f); return () => listeners.delete(f); },
   _internal: { kenyon, senseMove, dopamine, load },
 };
 })();

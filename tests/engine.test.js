@@ -706,6 +706,12 @@ if (globalThis.TGFly) {
     for (let i = 0; i < 400 && F.lessons() < 40; i++) { F.chooseAction(at); const t = F.lastMove.tags; if (t.includes('winbig')) F.teach('move', 1); else if (t.includes('losebig') || t.includes('exposed')) F.teach('move', -1); }
     ok(taken() >= 20, 'takes the free knight'); ok(like('Giving a piece away') < like('Taking a free piece'));
   });
+  test('winning and losing teach the Fly, but your own verdicts and draws are left alone', () => {
+    const play = (outcome, verdict) => { F.reset(); const s = E.newGame({}); F.newGame(); F.chooseAction(s); const x = F.lastMove; if (verdict) F.teach('move', verdict); const before = F.valueOf(x.kcs), l = F.result(outcome); return { change: F.valueOf(x.kcs) - before, l }; };
+    ok(play('win').change > 0.005, 'a win feels good'); ok(play('loss').change < -0.005, 'a loss feels bad');
+    eq(play('draw').change, 0); eq(play('loss', 1).change, 0, 'your verdict stands');
+    eq(F.result('win'), null, 'a result only counts once');
+  });
   if (mine == null) localStorage.removeItem('tg.fly'); else localStorage.setItem('tg.fly', mine);
   F._internal.load();
 }

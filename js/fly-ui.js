@@ -19,7 +19,7 @@ el.innerHTML = `
   <div class="fly-options"></div>
   <div class="fly-more"></div>`;
 const q = (s) => el.querySelector(s), world = q('.fly-world'), cortex = q('.fly-cortex');
-let mode = 'move', onReply = null;
+let mode = 'move', onReply = null, resultNote = '';
 
 // ---------------------------------------------------------------- the brain
 const decode = (t) => { const bin = atob(t), a = new Float32Array(bin.length); for (let i = 0; i < a.length; i++) a[i] = bin.charCodeAt(i) * 2.5; return a; };
@@ -57,14 +57,14 @@ function drawBrain(dt, t) {
   const X = (x, z) => W / 2 + ((x - 313) * cy + (z - 85) * sy) * s, Z = (x, z) => (z - 85) * cy - (x - 313) * sy, Y = (y, zz) => H * 0.5 + ((y - 150) * ct - zz * st) * s;
   g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
   for (const k in glow) glow[k] *= Math.exp(-dt / (k === 'sugar' || k === 'shock' ? 900 : 1300));
-  const asleep = F.life.asleep ? 0.45 : 1, px = Math.max(1, d * 0.9);
+  const px = Math.max(1, d * 0.9);
   for (const r of regions) {
-    const c = HUE[r.sys], a = glow[r.sys], p = r.p, base = (r.sys === 'other' ? 0.3 : 0.42) * asleep, sz = px * (1 + a * 0.7);
+    const c = HUE[r.sys], a = glow[r.sys], p = r.p, base = r.sys === 'other' ? 0.3 : 0.42, sz = px * (1 + a * 0.7);
     g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${clamp(base + a * 0.5)})`;
     for (let i = 0; i < p.length; i += 3) { const zz = Z(p[i], p[i + 2]); g.fillRect(X(p[i], p[i + 2]), Y(p[i + 1], zz), sz, sz); }
   }
   for (const n of neurons) {
-    const c = HUE[n.sys], a = glow[n.sys]; g.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${clamp(0.2 * asleep + a * 0.8)})`; g.lineWidth = d * (0.6 + a * 0.9); g.beginPath();
+    const c = HUE[n.sys], a = glow[n.sys]; g.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${clamp(0.2 + a * 0.8)})`; g.lineWidth = d * (0.6 + a * 0.9); g.beginPath();
     for (const l of n.lines) for (let i = 0; i < l.length; i += 3) { const x = X(l[i], l[i + 2]), y = Y(l[i + 1], Z(l[i], l[i + 2])); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
     g.stroke();
   }
@@ -90,7 +90,7 @@ function begin(act, t, secs = 6) {
 }
 function live(dt, t) {
   if (t > sayUntil) q('.fly-say').classList.remove('on');
-  if (t > fly.until && !grab) { if (F.life.asleep) begin('nap', t, 5); else { const a = F.nextAct(); begin(a.id, t, a.secs); if (mode === 'act' || a.id === 'eat' || Math.random() < 0.3) say(a.say); if (mode === 'act') { showThought(a); refresh(); } } }
+  if (t > fly.until && !grab) { const a = F.nextAct(); begin(a.id, t, a.secs); if (mode === 'act' || Math.random() < 0.3) say(a.say); if (mode === 'act') { showThought(a); refresh(); } }
   const dx = fly.tx - fly.x, dy = fly.ty - fly.y, dist = Math.hypot(dx, dy * 0.5), going = ['walk', 'fly', 'glass', 'eat'].includes(fly.act);
   if (going && dist > 0.012) {
     const v = (fly.act === 'fly' ? 0.42 : fly.act === 'glass' ? 0.2 : 0.085) * dt / 1000, want = Math.atan2(dy * 0.5, dx); let turn = ((want - fly.a + Math.PI * 3) % TAU) - Math.PI;
@@ -107,7 +107,7 @@ function live(dt, t) {
 }
 function drawFly(g, s, t) {
   const L = (x1, y1, x2, y2, x3, y3) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x3, y3); g.stroke(); };
-  const step = fly.moving && fly.z < 0.5 ? t / 45 : 0, buzz = fly.z > 0.3 || fly.act === 'dance', sleep = F.life.asleep;
+  const step = fly.moving && fly.z < 0.5 ? t / 45 : 0, buzz = fly.z > 0.3 || fly.act === 'dance';
   g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#2b211a'; g.lineWidth = 1.5;
   for (const side of [-1, 1]) [[5, 11, 13], [0, 0, 14], [-4, -11, 14]].forEach(([x, sx, sy], i) => {
     let k = Math.sin(step + (i % 2 ? 0 : Math.PI) + (side > 0 ? Math.PI : 0)) * (step ? 3 : 0), y = sy;
@@ -120,8 +120,8 @@ function drawFly(g, s, t) {
   if (fly.gulp > 0.1) { g.strokeStyle = '#6b4a28'; g.lineWidth = 2; g.beginPath(); g.moveTo(11, 0); g.lineTo(11 + 5 * fly.gulp, 0); g.stroke(); }
   g.fillStyle = '#9b6c39'; g.beginPath(); g.ellipse(9, 0, 3.6, 4.4, 0, 0, TAU); g.fill();
   for (const side of [-1, 1]) { // eyes, antennae, wings
-    g.fillStyle = sleep ? '#7c2a22' : '#d8392b'; g.beginPath(); g.ellipse(9.6, side * 3.6, 2.7, 2.5, 0, 0, TAU); g.fill();
-    if (!sleep) { g.fillStyle = '#ffb3a6'; g.beginPath(); g.arc(10.3, side * 4, 0.7, 0, TAU); g.fill(); }
+    g.fillStyle = '#d8392b'; g.beginPath(); g.ellipse(9.6, side * 3.6, 2.7, 2.5, 0, 0, TAU); g.fill();
+    g.fillStyle = '#ffb3a6'; g.beginPath(); g.arc(10.3, side * 4, 0.7, 0, TAU); g.fill();
     g.strokeStyle = '#2b211a'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(12, side * 1.2); g.lineTo(15, side * 2.4); g.stroke();
     const flap = buzz ? (fly.z > 0.3 ? 0.9 + Math.sin(t / 11) * 0.5 : 0.55 + 0.45 * Math.sin(t / 60 + side)) : 0.16;
     g.save(); g.translate(1, side * 3); g.rotate(side * -flap); g.fillStyle = `rgba(215,230,245,${buzz ? 0.34 : 0.46})`; g.strokeStyle = 'rgba(120,140,160,.75)'; g.lineWidth = 0.6;
@@ -130,23 +130,22 @@ function drawFly(g, s, t) {
 }
 function drawWorld(t) {
   const [g, W, H, d] = fit(world); if (!W || !H) return;
-  const night = F.life.asleep, u = H / 120;
-  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, night ? '#151a2c' : '#28402b'); sky.addColorStop(0.38, night ? '#1c2235' : '#3c5a34'); sky.addColorStop(0.39, night ? '#2a2a33' : '#6b5638'); sky.addColorStop(1, night ? '#222028' : '#8a7049');
+  const u = H / 120;
+  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#28402b'); sky.addColorStop(0.38, '#3c5a34'); sky.addColorStop(0.39, '#6b5638'); sky.addColorStop(1, '#8a7049');
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
   const leaf = (x, y, r, a, c) => { g.save(); g.translate(x * W, y * H); g.rotate(a + (calm ? 0 : Math.sin(t / 1700 + x * 9) * 0.03)); g.fillStyle = c; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(r * u * 0.5, -r * u * 0.45, r * u, 0); g.quadraticCurveTo(r * u * 0.5, r * u * 0.45, 0, 0); g.fill(); g.strokeStyle = '#0003'; g.lineWidth = u; g.beginPath(); g.moveTo(0, 0); g.lineTo(r * u * 0.9, 0); g.stroke(); g.restore(); };
-  const G1 = night ? '#25382c' : '#4f8a3f', G2 = night ? '#1f2f2a' : '#3d7038';
+  const G1 = '#4f8a3f', G2 = '#3d7038';
   for (const [x, y, r, a, c] of [[0.04, 0.42, 52, -1.2, G1], [0.06, 0.44, 46, -0.6, G2], [0.02, 0.4, 40, -1.7, G2], [0.95, 0.42, 56, -1.9, G1], [0.97, 0.44, 48, -2.6, G2], [0.9, 0.4, 34, -1.4, G2], [0.55, 0.39, 22, -1.2, G2], [0.56, 0.39, 24, -1.9, G1]]) leaf(x, y, r, a, c);
-  g.fillStyle = night ? '#ffffff0a' : '#00000018'; for (let i = 0; i < 26; i++) { const x = (i * 0.377) % 1, y = 0.45 + ((i * 0.618) % 1) * 0.52; g.beginPath(); g.ellipse(x * W, y * H, (1.5 + i % 3) * u, (0.8 + i % 2) * u, 0, 0, TAU); g.fill(); }
+  g.fillStyle = '#00000018'; for (let i = 0; i < 26; i++) { const x = (i * 0.377) % 1, y = 0.45 + ((i * 0.618) % 1) * 0.52; g.beginPath(); g.ellipse(x * W, y * H, (1.5 + i % 3) * u, (0.8 + i % 2) * u, 0, 0, TAU); g.fill(); }
   for (const p of drops) { const r = 6 * u * Math.sqrt(Math.max(0, p.r)); g.fillStyle = '#ffd85c'; g.beginPath(); g.ellipse(p.x * W, p.y * H + p.fall * -H, r, r * 0.8, 0, 0, TAU); g.fill(); g.fillStyle = '#fff9'; g.beginPath(); g.arc(p.x * W - r * 0.3, p.y * H + p.fall * -H - r * 0.3, r * 0.25, 0, TAU); g.fill(); p.fall = Math.max(0, p.fall - 0.03); }
   const x = fly.x * W, y = fly.y * H, scale = u * 1.35 * (0.8 + fly.y * 0.35), lift = fly.z * 34 * u;
   g.fillStyle = '#0004'; g.beginPath(); g.ellipse(x, y + 3 * u, 15 * scale * (1 - fly.z * 0.4), 7 * scale * (1 - fly.z * 0.4), 0, 0, TAU); g.fill();
-  g.save(); g.translate(x + (fly.zap ? (Math.random() - 0.5) * 6 * u * fly.zap : 0), y - lift + (F.life.asleep ? Math.sin(t / 900) * u * 0.6 : 0)); g.rotate(fly.a); g.scale(scale, scale); drawFly(g, scale, t); g.restore();
+  g.save(); g.translate(x + (fly.zap ? (Math.random() - 0.5) * 6 * u * fly.zap : 0), y - lift); g.rotate(fly.a); g.scale(scale, scale); drawFly(g, scale, t); g.restore();
   if (fly.zap > 0.05) { g.strokeStyle = `rgba(150,200,255,${fly.zap})`; g.lineWidth = 2 * u; for (let k = 0; k < 4; k++) { const a = k * 1.6 + t / 90; g.beginPath(); g.moveTo(x + Math.cos(a) * 14 * u, y - lift + Math.sin(a) * 12 * u); g.lineTo(x + Math.cos(a + 0.25) * 20 * u, y - lift + Math.sin(a + 0.25) * 18 * u); g.lineTo(x + Math.cos(a - 0.05) * 25 * u, y - lift + Math.sin(a - 0.05) * 22 * u); g.stroke(); } }
-  if (night) { g.fillStyle = '#dfe6ff'; g.font = `700 ${11 * u}px system-ui`; for (let k = 0; k < 3; k++) { const p = ((t / 2600 + k / 3) % 1); g.globalAlpha = 1 - p; g.fillText('z', x + 14 * u + p * 16 * u, y - 10 * u - p * 30 * u); } g.globalAlpha = 1; }
 }
 
 // ---------------------------------------------------------------- words and buttons
-const FEEL = { calm: 'Calm', happy: 'Happy', sad: 'Sulking', hungry: 'Hungry', sleepy: 'Sleepy', scared: 'Scared', asleep: 'Asleep' };
+const FEEL = { calm: 'Calm', happy: 'Happy', sad: 'Sulking', scared: 'Scared' };
 const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100));
 function thoughtFor(x) {
   const f = x.value * (x.force || 1), tag = x.tags[0] && x.tags.find((k) => !['center', 'edge', 'again'].includes(k)) || x.tags[0];
@@ -157,29 +156,25 @@ function thoughtFor(x) {
 function refresh() {
   const L = F.life, x = mode === 'act' ? F.lastAct : F.lastMove, next = F.nextStage();
   q('.fly-name').textContent = L.name; q('.fly-stage').textContent = F.stage(); q('.fly-feel').textContent = FEEL[F.feeling()];
-  el.querySelectorAll('[data-fly="good"],[data-fly="bad"]').forEach((b) => { b.disabled = !x || !!x.taught || (mode === 'act' && L.asleep); });
+  el.querySelectorAll('[data-fly="good"],[data-fly="bad"]').forEach((b) => { b.disabled = !x || !!x.taught; });
   q('.fly-btn.good').classList.toggle('on', !!x && x.taught > 0); q('.fly-btn.bad').classList.toggle('on', !!x && x.taught < 0);
-  q('.fly-lesson').textContent = !x ? (mode === 'act' ? 'Watch what it does, then say if that was good or bad.' : 'After each of its moves, tell it if that was good or bad.')
+  q('.fly-lesson').textContent = mode === 'move' && resultNote ? resultNote : !x ? (mode === 'act' ? 'Watch what it does, then say if that was good or bad.' : 'After each of its moves, tell it if that was good or bad.')
     : x.taught ? x.lesson || '' : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
   q('.fly-options').innerHTML = mode === 'move' && x && x.options ? `<div class="fly-sub">It looked at ${x.looked} moves and was torn between</div>${x.options.map((o, i) => `<div class="fly-opt ${i ? '' : 'on'}"><b>${esc(o.text)}</b><span>${esc(o.tags.length ? F.SEES[o.tags[o.tags.length > 1 && ['center', 'edge', 'again'].includes(o.tags[0]) ? 1 : 0]] : 'nothing special')}</span><i>${signed(o.value)}</i></div>`).join('')}` : '';
   const more = q('.fly-more');
   if (mode !== 'act') { more.innerHTML = ''; return; }
-  const need = (n, v) => `<div class="fly-need"><span>${n}</span><div><i style="width:${Math.round(v * 100)}%"></i></div></div>`, r = L.recent, ok = r.filter((v) => v > 0).length, g = L.games;
-  more.innerHTML = `<div class="fly-needs">${need('Full', 1 - L.hunger)}${need('Rested', L.energy)}${need('Brave', 1 - L.fear)}</div>
-    <div class="fly-row"><button class="btn small" data-fly="feed">Feed sugar</button><button class="btn small" data-fly="nap">${L.asleep ? 'Wake up' : 'Put to sleep'}</button><button class="btn small" data-fly="rename">Rename</button></div>
-    <h4>What it has learnt</h4>
+  const r = L.recent, ok = r.filter((v) => v > 0).length, g = L.games;
+  more.innerHTML = `<h4>What it has learnt</h4>
     ${F.beliefs().map((b) => `<div class="fly-belief"><span>${b.name}</span><div class="fly-bar"><i class="${b.value < 0 ? 'no' : 'go'}" style="left:${b.value < 0 ? 50 + b.value * 50 : 50}%;width:${Math.abs(b.value) * 50}%"></i></div></div>`).join('')}
-    <p class="fly-facts">${L.good} reward${L.good === 1 ? '' : 's'} and ${L.bad} zap${L.bad === 1 ? '' : 's'} so far${next ? `, ${next[0] - F.lessons()} more to become ${next[1]}` : ''}. ${r.length >= 5 ? `You liked ${ok} of its last ${r.length} taught moves. ` : ''}Games: ${g.win} won, ${g.loss} lost, ${g.draw} drawn.</p>
+    <p class="fly-facts">${L.good} reward${L.good === 1 ? '' : 's'} and ${L.bad} zap${L.bad === 1 ? '' : 's'} so far${next ? `, ${next[0] - F.lessons()} more to become ${next[1]}` : ''}. ${r.length >= 5 ? `You liked ${ok} of its last ${r.length} taught moves. ` : ''}Games: ${g.win} won, ${g.loss} lost, ${g.draw} drawn. Each win or loss also teaches it a little.</p>
     <details class="fly-about"><summary>About this brain</summary><p>The shape is the real averaged fruit fly brain (JRC2018U) from <a href="https://virtualflybrain.org" target="_blank" rel="noopener">Virtual Fly Brain</a>, with ${neurons.length} tracings of real neurons. Its eyes are the optic lobes. The learning part copies the mushroom body: ${F.KC.toLocaleString('en-US')} memory cells, ${F.MBON.length} output cells, and measured connection strengths between them. The chess senses (like “this piece is in danger”) are our own addition, but it has no opinion about any of them until you teach it.</p>
     <p>Brain regions: JRC 2018 templates (Bogovic et al. 2020), <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, reduced to points. Neurons: Male CNS connectome (Berg et al. 2025), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified.</p></details>
-    <div class="fly-row"><button class="btn ghost small" data-fly="reset">Start over with a new brain</button></div>`;
+    <div class="fly-row"><button class="btn small" data-fly="rename">Rename</button><button class="btn ghost small" data-fly="reset">Start over with a new brain</button></div>`;
 }
 el.addEventListener('click', (e) => {
   const b = e.target.closest('[data-fly]'); if (!b || b.disabled) return;
   const a = b.dataset.fly;
   if (a === 'good' || a === 'bad') teach(a === 'good' ? 1 : -1);
-  if (a === 'feed') { F.feed(); if (drops.length < 3) drops.push({ x: 0.2 + Math.random() * 0.6, y: 0.5 + Math.random() * 0.35, r: 1, fall: 0.5 }); fly.until = 0; }
-  if (a === 'nap') { if (F.life.asleep) F.wake(); else F.life.asleep = true; fly.until = 0; refresh(); }
   if (a === 'rename') { const n = prompt('Name your fly', F.life.name); if (n) F.rename(n); }
   if (a === 'reset' && confirm(`Erase everything ${F.life.name} has learnt? This can't be undone.`)) F.reset();
 });
@@ -187,17 +182,21 @@ function teach(sign) {
   const r = F.teach(mode, sign); if (!r) return;
   const x = mode === 'act' ? F.lastAct : F.lastMove, big = Math.abs(r.after - r.before) * 100;
   const main = r.tags.find((k) => !['center', 'edge', 'again'].includes(k)) || r.tags[0], about = mode === 'act' ? `“${r.what}”` : main ? `“${F.SEES[main]}”` : 'moves like this one';
+  resultNote = '';
   x.lesson = big < 3 ? `It already knew that about ${about}.` : `${sign > 0 ? (r.after > 0.02 ? 'Likes' : 'Less afraid of') : r.after < -0.02 ? 'Wary of' : 'Less keen on'} ${about}: ${signed(clamp(r.before * r.force, -1, 1))} → ${signed(clamp(r.after * r.force, -1, 1))}.`;
   const t = performance.now();
   if (sign > 0) { drops.unshift({ x: clamp(fly.x + 0.06, 0.1, 0.9), y: clamp(fly.y, 0.45, 0.9), r: 0.7, fall: 0.4 }); begin('eat', t, 3); say(pick(['Sugar! Do that again!', 'Mmm! I was good!', 'Sweet!'])); } else { fly.zap = 1; begin('walk', t, 3); say(pick(['Ow! Never again.', 'Bzzt! Bad idea, got it.', 'Ouch. Noted.'])); }
   refresh(); if (onReply) onReply(sign);
 }
 F.on((what, x) => {
-  if (what === 'think') { showThought(x); say(thoughtFor(x), 5200); refresh(); }
+  if (what === 'think') { resultNote = ''; showThought(x); say(thoughtFor(x), 5200); refresh(); }
   if (what === 'taught') showLesson(x);
-  if (what === 'dream') { fire(x.kcs, 0.9); glow.memory = 0.5; glow[x.sign > 0 ? 'sugar' : 'shock'] = 0.6; setPhase('Dreaming: going over a lesson'); }
-  if (what === 'result') say(x === 'win' ? 'I won?! I WON!' : x === 'loss' ? 'I lost. Teach me more?' : 'Nobody won. Bzz.', 6000);
-  if (['reset', 'name', 'wake', 'sleep', 'result'].includes(what)) refresh();
+  if (what === 'result') {
+    const L = x.lesson; resultNote = L ? `It ${L.sign > 0 ? 'won' : 'lost'}, so ${L.n === 1 ? 'the move that led there' : `the ${L.n} moves that led there`} now feel${L.n === 1 ? 's' : ''} a bit ${L.sign > 0 ? 'better' : 'worse'}.` : '';
+    say(x.outcome === 'win' ? 'I won?! I WON!' : x.outcome === 'loss' ? 'I lost. I should do that differently.' : 'Nobody won. Bzz.', 6000);
+    if (L) { queue = []; fire(L.kcs); glow.memory = 0.8; glow[L.sign > 0 ? 'sugar' : 'shock'] = 1.6; setPhase(L.sign > 0 ? 'Won: sugar dopamine for the moves that led here' : 'Lost: shock dopamine for the moves that led here'); if (L.sign < 0) fly.zap = 0.5; }
+  }
+  if (['reset', 'name', 'result'].includes(what)) refresh();
 });
 
 // ---------------------------------------------------------------- one loop, running only while the fly is on screen
@@ -209,7 +208,7 @@ function loop(t) {
   const dt = Math.min(120, t - last); last = t;
   queue = queue.filter(([at, fn]) => { if (t < at) return true; fn(); return false; });
   live(dt, t); drawWorld(t); drawBrain(dt, t);
-  if (t > beat) { beat = t + 2500; F.tick(); if (F.life.asleep) F.rehearse(1); q('.fly-feel').textContent = FEEL[F.feeling()]; el.querySelectorAll('.fly-need i').forEach((i, k) => { i.style.width = `${Math.round([1 - F.life.hunger, F.life.energy, 1 - F.life.fear][k] * 100)}%`; }); if (F.life.awayNote) { say(F.life.awayNote, 6000); delete F.life.awayNote; } }
+  if (t > beat) { beat = t + 2500; F.tick(); q('.fly-feel').textContent = FEEL[F.feeling()]; }
 }
 /** Show the fly inside `slot`: 'move' beside a game (teach its moves), 'act' at home (teach its behaviour). */
 function mount(slot, as, reply) {
