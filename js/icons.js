@@ -8,6 +8,7 @@ const PATHS = {
   mine: '<circle cx="12" cy="12" r="5.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   prophecy: '<circle cx="12" cy="10.5" r="7"/><path d="M7 19.5h10l-1.5 2h-7z"/><path d="M10 7.5l.7 1.6 1.6.7-1.6.7L10 12.1l-.7-1.6-1.6-.7 1.6-.7z"/>',
   shifter: '<circle cx="6.5" cy="15" r="3.5"/><rect x="14" y="11.5" width="7" height="7" rx="1"/><path d="M6.5 9c1-4 9-5 11 1"/><path d="M15.5 8.5l2 1.5 1.5-2"/>',
+  fly: '<ellipse cx="12" cy="13.5" rx="2.6" ry="5"/><path d="M10 11C6 10 3 13 3.5 17c3 .5 5.5-1.5 6-4M14 11c4-1 7 2 6.5 6-3 .5-5.5-1.5-6-4"/><circle cx="10.3" cy="6.8" r="1.7" fill="currentColor"/><circle cx="13.7" cy="6.8" r="1.7" fill="currentColor"/><path d="M10.5 4.5 9.5 3M13.5 4.5l1-1.5M10.5 16.5h3"/>',
   robot: '<rect x="5" y="8" width="14" height="11" rx="2.5"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><circle cx="9.5" cy="12.5" r="1" fill="currentColor"/><circle cx="14.5" cy="12.5" r="1" fill="currentColor"/><path d="M9.5 16h5"/>',
   crown: '<path d="M3 8l4.5 4.5L12 5l4.5 7.5L21 8l-2 11H5z"/><path d="M5 19h14"/>',
   globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',

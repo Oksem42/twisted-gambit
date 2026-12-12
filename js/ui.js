@@ -7,9 +7,12 @@ const Jules = globalThis.TGJules;
 const Mini = globalThis.TGMini;
 const Acc = globalThis.TGAccounts;
 const Ach = globalThis.TGAch;
+const Fly = globalThis.TGFly;
+const FlyUI = globalThis.TGFlyUI;
 const BOTS = {
   v1: { engine: Bot, name: Bot.NAME, tag: 'A friendly sparring partner', icon: I.robot },
   jules: { engine: Jules, name: Jules.NAME, tag: 'Best chess player of all time', icon: I.crown },
+  fly: { engine: Fly, get name() { return Fly.NAME; }, get tag() { return Fly.lessons() ? `${Fly.stage()}: ${Fly.lessons()} lesson${Fly.lessons() === 1 ? '' : 's'} so far. You are its teacher` : 'Has a real fly’s brain and knows nothing yet. You teach it'; }, icon: I.fly },
 };
 const { W, B, other, PIECE_NAME } = E;
 const COLOR = { w: 'White', b: 'Black' };
@@ -38,6 +41,8 @@ const MODES = [
     desc: 'chess but normal' },
 ];
 const modeInfo = (k) => MODES.find((m) => m.key === k) || MODES[0];
+const PLAIN = { key: 'plain', name: 'Plain chess', icon: I.board || I.book };
+const nowMode = () => (ui.plain ? PLAIN : modeInfo(ui.gameMode)); // the mode of the game on the board
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), panel = $('panel'), overlay = $('overlay'), modal = $('modal'), ghost = $('drag-ghost');
@@ -98,10 +103,12 @@ function tick() {
   c[c.running] = Math.min(TIME_CONTROL, c[c.running] + (now - c.since));
   c.since = now;
 }
-function startClock(color) { tick(); ui.clock.running = color; ui.clock.since = performance.now(); }
+const untimed = () => !!ui.bot && ui.bot.id === 'fly'; // no clock against the Fly: take your time teaching
+function startClock(color) { if (untimed()) return stopClock(); tick(); ui.clock.running = color; ui.clock.since = performance.now(); }
 function stopClock() { tick(); ui.clock.running = null; }
 const timeLeft = (c) => Math.max(0, TIME_CONTROL - ui.clock[c]);
 function fmtLeft(c) {
+  if (untimed()) return '∞';
   const ms = timeLeft(c);
   if (ms < LOW_TIME) return `0:${String(Math.floor(ms / 1000)).padStart(2, '0')}.${Math.floor((ms % 1000) / 100)}`; // tenths, like chess.com
   const sec = Math.ceil(ms / 1000);
@@ -1420,8 +1427,9 @@ function movesHTML() {
   return `<div class="moves"><div class="moves-title">Moves</div>${rows}</div>`;
 }
 
+let flyScroll = 0;
 function renderPanel() {
-  const mode = modeInfo(ui.gameMode);
+  const mode = nowMode();
   let chips = `<span class="chip">${mode.icon} ${mode.name}</span>`;
   if (ui.online && ui.net) {
     const ok = ui.net.status === 'connected';
@@ -1445,6 +1453,8 @@ function renderPanel() {
   } else {
     body = connectionCard() + (ui.review ? reviewCard() : overCard());
   }
+  const flyHere = ui.bot && ui.bot.id === 'fly' && (ui.phase === 'play' || ui.phase === 'over') && !ui.review;
+  if (flyHere) body = `<div class="card fly-card" id="fly-slot"></div>${body}`;
   if (ui.phase !== 'menu') body += movesHTML();
   const playing = ui.phase === 'play' && !G.result && (ui.online ? ui.net && ui.net.status === 'connected' : G.turn === ui.viewer);
   panel.innerHTML = `
@@ -1461,7 +1471,8 @@ function renderPanel() {
       <button class="icon-btn" data-act="flip" title="Flip board"><span class="ib">${I.flip}</span>Flip</button>
     </div>`;
   const pb = $('panel-body');
-  if (ui.phase === 'play') pb.scrollTop = pb.scrollHeight;
+  if (flyHere) { if (!$('fly-home')) FlyUI.mount($('fly-slot'), 'move'); pb.scrollTop = flyScroll; pb.addEventListener('scroll', () => { flyScroll = pb.scrollTop; }); } // keep your place while teaching
+  else if (ui.phase === 'play') pb.scrollTop = pb.scrollHeight;
 }
 
 function renderBoardModal() {
@@ -1573,18 +1584,20 @@ function startBotGame(mode, id = 'v1') {
   showGame();
   netTeardown();
   cancelSpin();
-  ui.gameMode = mode;
-  store.set('mode', mode);
-  G = E.newGame({ [mode]: true });
+  const plain = mode === 'plain'; // chess without a twist: what the Fly learns on
+  if (!plain) { ui.gameMode = mode; store.set('mode', mode); }
+  G = E.newGame(plain ? {} : { [mode]: true });
   if (!BOTS[id]) id = 'v1';
   const botColor = Math.random() < 0.5 ? W : B; // you get White or Black at random
   ui.bot = { color: botColor, id };
   ui.viewer = other(botColor);
   ui.names = { [ui.viewer]: ui.myName || ui.localNames.w || 'You', [botColor]: BOTS[id].name };
   resetTransient();
+  ui.plain = plain;
   ui.clock = { w: 0, b: 0, running: null, since: 0 };
   Object.assign(ui, { selected: null, moves: [], tool: null, swapFirst: null, fresh: null, flash: '', flipped: false, showResult: false, drawOffered: false, premoves: [], preSel: false });
   BOTS[id].engine.setup(G, ui.bot.color);
+  if (id === 'fly') Fly.newGame();
   const steps = setupSteps();
   ui.setupQueue = steps.length ? [{ color: ui.viewer, steps: [...steps], started: true }] : [];
   closeModal();
@@ -1662,13 +1675,19 @@ function botTurn() {
       const thinkMs = Math.max(300, Math.min(2500, timeLeft(ui.bot.color) / 25));
       julesThink(G, thinkMs).then((action) => botPlay(game, action));
     }, 80 + fxWait());
+  } else if (ui.bot.id === 'fly') { // you can see it think first, then it moves
+    botTimer = setTimeout(() => {
+      if (G !== game || !ui.bot || G.turn !== ui.bot.color || G.result) return;
+      const action = Fly.chooseAction(game);
+      botTimer = setTimeout(() => botPlay(game, action), 1250);
+    }, 250 + fxWait());
   } else {
     botTimer = setTimeout(() => botPlay(game, Bot.chooseAction(game)), 450 + Math.random() * 800 + fxWait());
   }
 }
 
 function rematch() {
-  if (ui.bot) return startBotGame(ui.gameMode, ui.bot.id);
+  if (ui.bot) return startBotGame(nowMode().key, ui.bot.id);
   if (!ui.online) return startLocalGame(ui.gameMode);
   if (!ui.net || ui.net.status !== 'connected') { ui.flash = 'Your opponent is no longer connected.'; return render(); }
   if (ui.net.role === 'host') return startOnlineGame(ui.gameMode);
@@ -1695,6 +1714,7 @@ let handoffTimer = null;
 /** Clear everything a previous game might have left running, so a new game always starts playable. */
 function resetTransient() {
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
+  ui.plain = false;
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
   ui.frames = []; ui.review = null; ui.analysis = null; ui.armyIntro = false; ui.choice = null;
@@ -1727,6 +1747,7 @@ function reportResult() {
   ui.rated = null;
   const me = Acc.me();
   if (!G.result) return;
+  if (ui.bot && ui.bot.id === 'fly') return Fly.result(outcomeFor(ui.bot.color)); // its record lives with the fly, on this device
   if (ui.bot) { if (me) Acc.reportBot(ui.bot.id, ui.gameMode, outcomeFor(ui.viewer)); return; }
   if (!ui.online) return;
   if (!me) { ui.rated = { text: 'Sign in to play rated games.' }; return render(); }
@@ -2343,7 +2364,21 @@ panel.addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------- modals
-function closeModal() { modal.classList.add('hidden'); modal.innerHTML = ''; ui.lobbyOpen = false; }
+function closeModal() {
+  const fly = !!$('fly-home');
+  modal.classList.add('hidden'); modal.innerHTML = ''; ui.lobbyOpen = false;
+  if (fly && $('fly-slot')) FlyUI.mount($('fly-slot'), 'move');
+}
+/** The Fly's home: it lives here between games, and you can teach it manners as well as chess. */
+function openFly() {
+  ui.lobbyOpen = false;
+  modal.innerHTML = `<div class="modal fly-modal" role="dialog" aria-label="My Fly">
+    <div class="modal-head"><h2>${I.fly} My Fly</h2><button class="btn ghost small" data-close>✕</button></div>
+    <div class="modal-body"><div id="fly-home"></div><button class="btn primary big" id="fly-play">Play chess with it</button></div></div>`;
+  modal.classList.remove('hidden');
+  FlyUI.mount($('fly-home'), 'act');
+  $('fly-play').addEventListener('click', () => startBotGame('plain', 'fly'));
+}
 function cancelLobby() {
   if (ui.net && !ui.online) netTeardown();
   closeModal();
@@ -2606,6 +2641,7 @@ function renderHome() {
           <button class="btn primary big" data-home="play">Play now</button>
           <button class="btn big secondary" data-home="online">${I.globe} Play online</button>
           <button class="btn big secondary" data-home="jules">${I.crown} Play Jules</button>
+          <button class="btn big secondary" data-home="fly">${I.fly} Teach the Fly</button>
         </div>
         <div class="hero-acct" id="hero-acct"></div>
       </div>
@@ -2630,6 +2666,7 @@ function renderHome() {
     if (a === 'play') openNewGame();
     if (a === 'online') openLobby();
     if (a === 'jules') startBotGame(ui.gameMode, 'jules');
+    if (a === 'fly') openFly();
     if (a === 'rules') openRules();
     if (a === 'account') openAccount();
   }));
@@ -2720,7 +2757,7 @@ function achievementCheck(final) {
   const me = ui.viewer;
   ui.achDeficit = Math.max(ui.achDeficit || 0, material(other(me)) - material(me));
   const ctx = {
-    G, me, mode: ui.gameMode, bot: ui.bot && ui.bot.id, online: ui.online,
+    G, me, mode: nowMode().key, bot: ui.bot && ui.bot.id, online: ui.online,
     won: !!(G.result && G.result.winner === me), mate: !!(G.result && G.result.reason === 'won by checkmate'),
     timeLeft: timeLeft(me), maxDeficit: ui.achDeficit, find: (id) => E.findById(G, id),
   };
@@ -3068,7 +3105,7 @@ function analyzeGame() {
     const me = ui.viewer;
     if (res.acc[me] != null && (ui.bot || ui.online)) { // keep your score
       const list = store.get('reviews', []);
-      list.unshift({ at: Date.now(), mode: ui.gameMode, acc: res.acc[me], counts: res.counts[me], vs: ui.names[other(me)] || '' });
+      list.unshift({ at: Date.now(), mode: nowMode().key, acc: res.acc[me], counts: res.counts[me], vs: ui.names[other(me)] || '' });
       store.set('reviews', list.slice(0, 50));
     }
     reviewGo(r.k);
@@ -3286,6 +3323,7 @@ $('nav-ic-ach').innerHTML = I.trophy;
 $('nav-ic-friends').innerHTML = I.people;
 $('nav-ic-online').innerHTML = I.globe;
 $('nav-ic-rules').innerHTML = I.book;
+$('nav-ic-fly').innerHTML = I.fly;
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => {
   const n = b.dataset.nav;
   if (n === 'home') showHome();
@@ -3294,6 +3332,7 @@ document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click
   if (n === 'online') openLobby();
   if (n === 'rules') openRules();
   if (n === 'friends') openFriends();
+  if (n === 'fly') openFly();
   if (n === 'achievements') openAchievements();
 }));
 function renderSound() {

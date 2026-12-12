@@ -682,6 +682,34 @@ test("pawns can promote into their army's special pieces (not a special pawn or 
   eq(E.promoOptions(E.newGame({}), 'w').join(), 'Q,R,B,N', 'normal chess');
 });
 
+// The Fly (browser page only: it needs fly-data.js and localStorage). Uses a throwaway brain and puts yours back.
+if (globalThis.TGFly) {
+  const F = globalThis.TGFly, mine = localStorage.getItem('tg.fly');
+  const like = (name) => F.beliefs().find((b) => b.name === name).value;
+  test('the Fly starts with no opinions and plays a legal move', () => {
+    F.reset();
+    ok(F.beliefs().every((b) => Math.abs(b.value) < 1e-6), 'a newborn has no feelings');
+    const s = E.newGame({}); F.newGame();
+    E.makeMove(s, F.chooseAction(s).move);
+    eq(s.ply, 1); ok(Math.abs(F.lastMove.value) < 1e-6);
+  });
+  test('rewards make the Fly like a move, zaps make it wary, one lesson per move', () => {
+    F.reset();
+    const s = E.newGame({});
+    F.chooseAction(s); const up = F.teach('move', 1);
+    ok(up.after > 0.02, 'likes it'); eq(F.teach('move', 1), null, 'only once');
+    F.reset(); F.chooseAction(s); ok(F.teach('move', -1).after < -0.02, 'wary of it');
+  });
+  test('the Fly learns to take free pieces and not to give pieces away', () => {
+    F.reset();
+    const at = position({ e1: 'wK', h8: 'bK', d1: 'wR', d5: 'bN', g2: 'wP' }), taken = () => { let n = 0; for (let i = 0; i < 30; i++) if (F.chooseAction(at).move.to === S('d5')) n++; return n; };
+    for (let i = 0; i < 400 && F.lessons() < 40; i++) { F.chooseAction(at); const t = F.lastMove.tags; if (t.includes('winbig')) F.teach('move', 1); else if (t.includes('losebig') || t.includes('exposed')) F.teach('move', -1); }
+    ok(taken() >= 20, 'takes the free knight'); ok(like('Giving a piece away') < like('Taking a free piece'));
+  });
+  if (mine == null) localStorage.removeItem('tg.fly'); else localStorage.setItem('tg.fly', mine);
+  F._internal.load();
+}
+
 globalThis.TGTestResults = results;
 
 // Node runner
