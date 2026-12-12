@@ -20,6 +20,7 @@ async function need() {
 function friendly(e) {
   const m = String((e && (e.message || e.msg || e.error_description)) || e || '');
   const code = e && e.code;
+  if (/bad mode|_mode_check/.test(m)) return 'This mode isn’t rated on the server yet: run supabase-modes.sql in Supabase (see the README).';
   if (code === 'PGRST202' || code === 'PGRST205' || code === '42P01' || code === '42883' || /gg_|schema cache|does not exist/.test(m)) {
     return 'Accounts aren’t set up on the server yet: run supabase-accounts.sql in Supabase (see the README).';
   }

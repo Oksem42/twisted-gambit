@@ -1,10 +1,11 @@
--- Gerasimos Gambit: let ratings, rated games and invites use any game mode (Historical Chess and future modes).
+-- Gerasimos Gambit: makes Historical Chess (and any future mode) count towards ratings, and lets you invite friends to it.
+-- At the end it shows one row: historical_chess_is_rated should say true.
 -- Paste into Supabase: SQL Editor > New query > Run. Safe to run again.
 
 alter table public.gg_ratings drop constraint if exists gg_ratings_mode_check;
 alter table public.gg_ratings add constraint gg_ratings_mode_check check (mode ~ '^[A-Za-z]{2,20}$');
-alter table public.gg_invites drop constraint if exists gg_invites_mode_check;
-alter table public.gg_invites add constraint gg_invites_mode_check check (mode ~ '^[A-Za-z]{2,20}$' and mode <> 'all');
+alter table if exists public.gg_invites drop constraint if exists gg_invites_mode_check;
+alter table if exists public.gg_invites add constraint gg_invites_mode_check check (mode ~ '^[A-Za-z]{2,20}$' and mode <> 'all');
 
 create or replace function public.gg_report(p_gid text, p_mode text, p_color text, p_outcome text, p_opponent uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -43,3 +44,7 @@ grant execute on function public.gg_report(text, text, text, text, uuid) to auth
 revoke execute on function public.gg_report(text, text, text, text, uuid) from public, anon;
 
 notify pgrst, 'reload schema';
+
+select exists (select 1 from pg_constraint where conname = 'gg_ratings_mode_check' and pg_get_constraintdef(oid) like '%A-Za-z%')
+   and position('A-Za-z' in pg_get_functiondef('public.gg_report(text, text, text, text, uuid)'::regprocedure)) > 0
+   as historical_chess_is_rated;
