@@ -39,6 +39,8 @@ const MODES = [
     desc: 'Each player picks one of 3 historical armies, from the Roman Legion to the Mongol Horde. Every army has its own special pieces, with their own moves.' },
   { key: 'coach', name: 'Fly Coach', icon: I.fly, tag: 'Your fly plays, you coach',
     desc: 'Your fly plays the game and you are its coach. Before it starts, pick its opening, strategy, playstyle and favourite move. During the game, shout orders like "Attack!" or tap one of your pieces to tell it what to move. Online games count on the fly leaderboard.' },
+  { key: 'shuffle', name: 'Shuffle', icon: I.shuffle, tag: 'A new mode every game, picked for you',
+    desc: 'Every game is a different mode, picked at random. When a game ends, the next one starts by itself after a few seconds. Press Stop to take a break.' },
   { key: 'powers', name: '"Regular chess"', icon: I.bolt, tag: 'chess but normal',
     desc: 'chess but normal' },
 ];
@@ -72,6 +74,18 @@ if (!MODES.some((m) => m.key === ui.gameMode)) ui.gameMode = 'hiddenQueen';
 ui.plan = { opening: 'none', strategy: 'none', style: 'none', fav: 'none', ...store.get('plan', {}) }; // the coach's last game plan
 /** Fly Coach: your fly makes your moves and you coach it (against a bot, or another coach's fly online). */
 function isCoach() { return !!(G && G.twists && G.twists.coach) && (ui.online || !!ui.bot); }
+/** Shuffle: each game gets a random mode (never the same twice in a row), and the next game starts by itself. */
+function pickMode(ctx) {
+  const ok = (k) => k !== 'shuffle' && !(k === 'coach' && (ctx === 'local' || ctx === 'fly')); // Fly Coach needs a fly on each side
+  if (ui.nextMode && ok(ui.nextMode)) { const m = ui.nextMode; ui.nextMode = null; return m; }
+  let pool = MODES.map((m) => m.key).filter(ok);
+  if (pool.length > 1) pool = pool.filter((k) => k !== ui.gameMode);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+function resolveMode(mode, ctx) {
+  ui.shuffle = mode === 'shuffle';
+  return ui.shuffle ? pickMode(ctx) : mode;
+}
 const nm = (c) => esc(ui.names[c] || COLOR[c]);
 const isOmni = () => ui.phase === 'menu' || ui.phase === 'over';
 const me = () => ui.viewer;
@@ -350,18 +364,19 @@ function onNet(m) {
     if (n.role === 'host') startOnlineGame(n.mode);
     return refresh();
   }
-  if (m.t === 'start' && n.role === 'guest') { n.myColor = m.hostColor ? other(m.hostColor) : B; return beginOnline(m.mode, m.G, m.names, m.uids); }
+  if (m.t === 'start' && n.role === 'guest') { ui.shuffle = !!m.shuffle; n.myColor = m.hostColor ? other(m.hostColor) : B; return beginOnline(m.mode, m.G, m.names, m.uids); }
   if (m.t === 'act') applyRemote(m.a);
 }
 
 function startOnlineGame(mode) {
   const n = ui.net;
+  mode = resolveMode(mode, 'online');
   const g = E.newGame({ [mode]: true });
   g.gid = makeCode() + makeCode(); // tells this game's messages apart from the last one's
   n.myColor = Math.random() < 0.5 ? W : B; // colours are random
   const names = { [n.myColor]: onlineName('Host'), [other(n.myColor)]: n.oppName || 'Guest' };
   const uids = { [n.myColor]: Acc.me() ? Acc.me().id : null, [other(n.myColor)]: n.oppUid || null };
-  send({ t: 'start', mode, G: g, names, hostColor: n.myColor, uids });
+  send({ t: 'start', mode, G: g, names, hostColor: n.myColor, uids, shuffle: ui.shuffle });
   beginOnline(mode, g, names, uids);
 }
 
@@ -432,6 +447,9 @@ function applyRemote(a) {
       case 'coachFly': // the other coach's fly
         if (a.fly && typeof a.fly.name === 'string' && a.color !== ui.viewer) { ui.oppFly = { name: a.fly.name.slice(0, 16) || 'The Fly', look: a.fly.look && typeof a.fly.look === 'object' ? a.fly.look : {} }; ui.names[a.color] = ui.oppFly.name; }
         break;
+      case 'shuffleNext': // the host picked the next mode, or one of you pressed Stop
+        if (a.stop) { clearTimeout(autoTimer); ui.auto = null; } else if (a.mode && MODES.some((m) => m.key === a.mode)) ui.auto = { mode: a.mode, at: performance.now() + AUTO_MS, guest: true };
+        break;
       case 'revealPlan': if (a.plan && typeof a.plan === 'object') ui.oppPlan = a.plan; break;
       case 'ready':
         if (a.gid && G.gid && a.gid !== G.gid) return; // from the previous game
@@ -479,7 +497,7 @@ function applyRemote(a) {
         ui.flash = 'Your draw offer was declined.';
         break;
       case 'rematch':
-        if (ui.net && ui.net.role === 'host') return startOnlineGame(ui.gameMode);
+        if (ui.net && ui.net.role === 'host') return startOnlineGame(ui.shuffle ? 'shuffle' : ui.gameMode);
         break;
     }
   } catch (e) {
@@ -1459,7 +1477,8 @@ function overCard() {
     return items ? `<div class="section-label">${nm(c)}'s secrets</div><ul class="secret-list">${items}</ul>` : '';
   }).join('');
   return `<div class="card"><h3>${r.winner ? `${I.trophy} ${nm(r.winner)} won` : '½ Draw'}</h3><p>${resultText()}</p>
-    <div class="btn-row"><button class="btn primary" data-act="rematch">Rematch</button><button class="btn" data-act="new">New Game</button></div>
+    ${autoHTML(false)}
+    <div class="btn-row"><button class="btn primary" data-act="rematch">${ui.shuffle ? 'Next game' : 'Rematch'}</button><button class="btn" data-act="new">New Game</button></div>
     ${ui.frames && ui.frames.length > 1 ? `<button class="btn review-btn" data-act="review">${I.flip} Review game</button>` : ''}
     ${ui.online && Acc.me() && ui.uids && ui.uids[other(ui.viewer)] ? `<div class="opp-actions"><button class="linkish" data-act="report-opp">Report ${nm(other(ui.viewer))}</button> · <button class="linkish" data-act="block-opp">Block</button></div>` : ''}
     ${ui.rated ? `<div class="rated ${ui.rated.cls || ''}">${ui.rated.html || esc(ui.rated.text)}</div>` : ''}
@@ -1504,7 +1523,7 @@ function movesHTML() {
 let flyScroll = 0;
 function renderPanel() {
   const mode = nowMode();
-  let chips = `<span class="chip">${mode.icon} ${mode.name}</span>`;
+  let chips = `${ui.shuffle && ui.phase !== 'menu' ? `<span class="chip">${I.shuffle} Shuffle</span>` : ''}<span class="chip">${mode.icon} ${mode.name}</span>`;
   if (ui.online && ui.net) {
     const ok = ui.net.status === 'connected';
     chips += `<span class="chip ${ok ? 'live' : 'down'}">${ok ? '● Online' : '● Disconnected'} · ${ui.net.quick ? 'random opponent' : 'code ' + esc(ui.net.code)}</span>`;
@@ -1567,8 +1586,9 @@ function renderBoardModal() {
         <span class="go-vs">vs</span>
         <div class="go-player ${r.winner === B ? 'won' : ''}">${avatar(B)}<span>${nm(B)}</span></div>
       </div>
+      ${autoHTML(true)}
       <div class="go-actions">
-        <button class="btn primary big" data-bm="rematch">Rematch</button>
+        <button class="btn primary big" data-bm="rematch">${ui.shuffle ? 'Next game' : 'Rematch'}</button>
         <button class="btn" data-bm="new">New Game</button>
       </div></div>`;
   boardModal.classList.remove('hidden');
@@ -1588,6 +1608,8 @@ boardModal.addEventListener('click', (e) => {
   const b = e.target.closest('[data-bm]');
   if (!b && e.target !== boardModal) return;
   const a = b ? b.dataset.bm : 'close';
+  if (a === 'auto-stop') return stopAuto();
+  if (a === 'auto-now') return autoGo();
   ui.showResult = false;
   if (a === 'rematch') return rematch();
   if (a === 'new') { render(); return openNewGame(); }
@@ -1639,6 +1661,7 @@ function runSetup() {
 }
 
 function startLocalGame(mode) {
+  mode = resolveMode(mode, 'local');
   if (mode === 'coach') return startBotGame(mode, 'v1');
   showGame();
   netTeardown();
@@ -1646,7 +1669,7 @@ function startLocalGame(mode) {
   resetTransient();
   ui.bot = null;
   ui.gameMode = mode;
-  store.set('mode', mode);
+  store.set('mode', ui.shuffle ? 'shuffle' : mode);
   G = E.newGame({ [mode]: true });
   ui.names = { ...ui.localNames };
   ui.clock = { w: 0, b: 0, running: null, since: 0 };
@@ -1663,7 +1686,8 @@ function startBotGame(mode, id = 'v1') {
   netTeardown();
   cancelSpin();
   const plain = mode === 'plain'; // chess without a twist: what the Fly learns on
-  if (!plain) { ui.gameMode = mode; store.set('mode', mode); }
+  if (plain) ui.shuffle = false; else mode = resolveMode(mode, id === 'fly' ? 'fly' : 'bot');
+  if (!plain) { ui.gameMode = mode; store.set('mode', ui.shuffle ? 'shuffle' : mode); }
   G = E.newGame(plain ? {} : { [mode]: true });
   if (!BOTS[id] || (mode === 'coach' && id === 'fly')) id = 'v1'; // your fly can't coach against itself
   const botColor = Math.random() < 0.5 ? W : B; // you get White or Black at random
@@ -1766,10 +1790,11 @@ function botTurn() {
 }
 
 function rematch() {
-  if (ui.bot) return startBotGame(nowMode().key, ui.bot.id);
-  if (!ui.online) return startLocalGame(ui.gameMode);
+  const next = ui.shuffle ? 'shuffle' : null;
+  if (ui.bot) return startBotGame(next || nowMode().key, ui.bot.id);
+  if (!ui.online) return startLocalGame(next || ui.gameMode);
   if (!ui.net || ui.net.status !== 'connected') { ui.flash = 'Your opponent is no longer connected.'; return render(); }
-  if (ui.net.role === 'host') return startOnlineGame(ui.gameMode);
+  if (ui.net.role === 'host') return startOnlineGame(next || ui.gameMode);
   sendAct({ kind: 'rematch' });
   ui.flash = 'Rematch requested…';
   render();
@@ -1793,7 +1818,7 @@ function afterAction() {
 let handoffTimer = null;
 /** Clear everything a previous game might have left running, so a new game always starts playable. */
 function resetTransient() {
-  clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer); clearTimeout(coachTimer);
+  clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer); clearTimeout(coachTimer); clearTimeout(autoTimer); ui.auto = null;
   ui.plain = false; ui.badArmy = false; ui.coachT = null; ui.coachNext = null; ui.oppPlan = null; ui.oppFly = null; ui.coachOf = null;
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
@@ -1802,6 +1827,34 @@ function resetTransient() {
   drag = null;
   const fxl = $('fx'); if (fxl) fxl.innerHTML = '';
 }
+
+const AUTO_MS = 8000;
+let autoTimer = null;
+/** Shuffle: pick the next mode now, show it, and start it by itself unless you're busy (reviewing, in a menu, gone home). */
+function scheduleNext() {
+  clearTimeout(autoTimer); ui.auto = null;
+  if (!ui.shuffle || (ui.online && !(ui.net && ui.net.role === 'host'))) return; // online, the host starts the next game
+  ui.nextMode = pickMode(ui.online ? 'online' : ui.bot ? (ui.bot.id === 'fly' ? 'fly' : 'bot') : 'local');
+  ui.auto = { mode: ui.nextMode, at: performance.now() + AUTO_MS };
+  sendAct({ kind: 'shuffleNext', mode: ui.nextMode });
+  autoTimer = setTimeout(autoGo, AUTO_MS);
+}
+function autoGo() {
+  clearTimeout(autoTimer);
+  const busy = homeOn() || !modal.classList.contains('hidden') || ui.review || ui.phase !== 'over' || (ui.online && (!ui.net || ui.net.status !== 'connected'));
+  ui.auto = null;
+  if (busy) return render();
+  ui.showResult = false;
+  rematch();
+}
+function stopAuto() { clearTimeout(autoTimer); ui.auto = null; sendAct({ kind: 'shuffleNext', stop: true }); render(); }
+const autoHTML = (bm) => {
+  if (!ui.auto) return '';
+  const left = Math.max(0, ui.auto.at - performance.now()), k = bm ? 'data-bm' : 'data-act';
+  return `<div class="auto-next"><div>${I.shuffle} Next mode: <b>${esc(modeInfo(ui.auto.mode).name)}</b>. It starts by itself.</div>
+    <div class="coach-timer"><i style="animation-duration:${AUTO_MS}ms;animation-delay:-${Math.round(AUTO_MS - left)}ms"></i></div>
+    <div class="btn-row">${ui.auto.guest ? '' : `<button class="btn small primary" ${k}="auto-now">Start now</button>`}<button class="btn small" ${k}="auto-stop">Stop</button></div></div>`;
+};
 
 function gameOver() {
   stopClock();
@@ -1818,6 +1871,8 @@ function gameOver() {
   render();
   reportResult();
   if (!isCoach()) achievementCheck(true);
+  scheduleNext();
+  if (ui.auto) render();
   forgetActive();
 }
 
@@ -1952,7 +2007,7 @@ function openAccount(note = '') {
   modal.classList.remove('hidden');
   Acc.getProfile(me.username).then((p) => {
     if (!Acc.me() || modal.classList.contains('hidden') || !p) return;
-    const rows = MODES.filter((m) => m.key !== 'coach').map((m) => {
+    const rows = MODES.filter((m) => m.key !== 'coach' && m.key !== 'shuffle').map((m) => {
       const r = p.ratings.find((x) => x.mode === m.key);
       return `<tr><td>${m.icon} ${m.name}</td><td class="num">${r ? `<b>${r.rating}</b>` : '<span class="muted">1200</span>'}</td><td class="num">${r ? `${r.wins}–${r.losses}–${r.draws}` : '<span class="muted">no games</span>'}</td></tr>`;
     }).join('');
@@ -2409,6 +2464,8 @@ panel.addEventListener('click', (e) => {
       return render();
     }
     case 'pick-extra': return openExtraPicker();
+    case 'auto-stop': return stopAuto();
+    case 'auto-now': return autoGo();
     case 'plan-random': for (const k of Object.keys(Fly.PLAN)) { const l = Fly.PLAN[k]; ui.plan[k] = l[1 + Math.floor(Math.random() * (l.length - 1))].id; } store.set('plan', ui.plan); return render();
     case 'coach-order': { const id = btn.dataset.order; if (coachReady()) return coachGo(id); ui.coachNext = ui.coachNext === id ? null : id; return render(); }
     case 'coach-go': return coachReady() ? coachGo(null) : undefined;
@@ -2564,7 +2621,7 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 function openNewGame(preMode) {
-  let mode = preMode && MODES.some((m) => m.key === preMode) ? preMode : ui.gameMode;
+  let mode = preMode && MODES.some((m) => m.key === preMode) ? preMode : ui.shuffle ? 'shuffle' : ui.gameMode;
   ui.lobbyOpen = false;
   const draw = () => {
     modal.innerHTML = `<div class="modal" role="dialog" aria-label="New game">

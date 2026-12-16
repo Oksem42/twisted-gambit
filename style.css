@@ -975,3 +975,7 @@ a { color: inherit; }
 .coach-timer i { display: block; height: 100%; background: var(--green-hi, #81b64c); transform-origin: left; animation: coach-bar linear forwards; }
 @keyframes coach-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (max-width: 520px) { .fly-go { grid-template-columns: 1fr; } }
+.auto-next { margin: 10px 0; padding: 10px; border-radius: 8px; background: #ffffff0d; font-size: 14px; }
+.auto-next .gi { width: 16px; height: 16px; vertical-align: -3px; }
+.go-card .auto-next { margin: 0 16px 10px; }
+.auto-next .btn-row { margin-top: 4px; }

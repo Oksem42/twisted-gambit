@@ -5,6 +5,7 @@ const PATHS = {
   traitor: '<path d="M19 3l2 2-10 10-3 1 1-3z"/><path d="M6 13l5 5"/><path d="M4 20l3.5-3.5"/>',
   objective: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/>',
   swap: '<path d="M5 8h14l-3-3"/><path d="M19 16H5l3 3"/>',
+  shuffle: '<path d="M3 7h3.5c2 0 3.2 1 4.3 2.7l2.4 4.6c1.1 1.7 2.3 2.7 4.3 2.7H21"/><path d="M3 17h3.5c2 0 3.2-1 4.3-2.7M13.2 9.7c1.1-1.7 2.3-2.7 4.3-2.7H21"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   mine: '<circle cx="12" cy="12" r="5.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   prophecy: '<circle cx="12" cy="10.5" r="7"/><path d="M7 19.5h10l-1.5 2h-7z"/><path d="M10 7.5l.7 1.6 1.6.7-1.6.7L10 12.1l-.7-1.6-1.6-.7 1.6-.7z"/>',
   shifter: '<circle cx="6.5" cy="15" r="3.5"/><rect x="14" y="11.5" width="7" height="7" rx="1"/><path d="M6.5 9c1-4 9-5 11 1"/><path d="M15.5 8.5l2 1.5 1.5-2"/>',
