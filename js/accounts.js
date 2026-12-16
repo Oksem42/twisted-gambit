@@ -20,6 +20,7 @@ async function need() {
 function friendly(e) {
   const m = String((e && (e.message || e.msg || e.error_description)) || e || '');
   const code = e && e.code;
+  if (/gg_fl(y|ies)/.test(m)) return 'The fly leaderboard isn’t set up on the server yet: run supabase-flies.sql in Supabase (see the README).';
   if (/bad mode|_mode_check/.test(m)) return 'This mode isn’t rated on the server yet: run supabase-modes.sql in Supabase (see the README).';
   if (code === 'PGRST202' || code === 'PGRST205' || code === '42P01' || code === '42883' || /gg_|schema cache|does not exist/.test(m)) {
     return 'Accounts aren’t set up on the server yet: run supabase-accounts.sql in Supabase (see the README).';
@@ -153,7 +154,38 @@ async function ratingOf(uid, mode) {
   } catch { return null; }
 }
 
+// ---------------------------------------------------------------- flies (Fly Coach)
+/** Put your fly's name, outfit and lesson count on the server (it never sends the brain itself). */
+async function saveFly(card) {
+  if (!profile) return null;
+  const { data, error } = await (await need()).rpc('gg_fly_save', { p_name: card.name, p_look: card.look || {}, p_lessons: card.lessons || 0 });
+  if (error) throw new Error(friendly(error));
+  return data;
+}
+async function flyLeaderboard(limit = 10) {
+  const { data, error } = await (await need()).from('gg_flies').select('name, look, rating, games, wins, losses, draws, lessons, gg_profiles(display)')
+    .order('rating', { ascending: false }).order('games', { ascending: false }).order('lessons', { ascending: false }).limit(limit);
+  if (error) throw new Error(friendly(error));
+  return (data || []).map((r) => ({ ...r, coach: r.gg_profiles && r.gg_profiles.display }));
+}
+async function flyOf(uid) {
+  const { data, error } = await (await need()).from('gg_flies').select('*').eq('owner', uid).maybeSingle();
+  if (error) throw new Error(friendly(error));
+  return data;
+}
+const flyRatingOf = (uid) => flyOf(uid).then((f) => (f ? f.rating : 1200)).catch(() => null);
+async function reportFly(gid, color, outcome, opponent) {
+  const { data, error } = await (await need()).rpc('gg_fly_report', { p_gid: gid, p_color: color, p_outcome: outcome, p_opponent: opponent });
+  if (error) throw new Error(friendly(error));
+  return data;
+}
+async function flyGameResult(gid) {
+  const { data } = await (await need()).from('gg_fly_games').select('*').eq('gid', gid).maybeSingle();
+  return data;
+}
+
 globalThis.TGAccounts = {
+  saveFly, flyLeaderboard, flyOf, flyRatingOf, reportFly, flyGameResult,
   NAME_RE, init, signUp, signIn, signOut, report, gameResult, reportBot, getProfile, ratingOf, leaderboard,
   friendsList, addFriend, respondFriend, removeFriend, ping, invite, inviteDone, myAchievements, award, blockPlayer, unblockPlayer, myBlocks, reportPlayer,
   onChange: (f) => listeners.push(f),

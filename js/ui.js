@@ -37,6 +37,8 @@ const MODES = [
     desc: 'Every capture spins a wheel, and better pieces get bigger slices. Whoever it lands on takes the other. Only the king always wins. Earn coins and buy new pieces in the shop.' },
   { key: 'history', name: 'Historical Chess', icon: I.helmet, tag: 'Lead a real historical army',
     desc: 'Each player picks one of 3 historical armies, from the Roman Legion to the Mongol Horde. Every army has its own special pieces, with their own moves.' },
+  { key: 'coach', name: 'Fly Coach', icon: I.fly, tag: 'Your fly plays, you coach',
+    desc: 'Your fly plays the game and you are its coach. Before it starts, pick its opening, strategy, playstyle and favourite move. During the game, shout orders like "Attack!" or tap one of your pieces to tell it what to move. Online games count on the fly leaderboard.' },
   { key: 'powers', name: '"Regular chess"', icon: I.bolt, tag: 'chess but normal',
     desc: 'chess but normal' },
 ];
@@ -67,6 +69,9 @@ const ui = {
   online: false, net: null, ready: { w: false, b: false }, drawOffered: false, lobbyOpen: false,
 };
 if (!MODES.some((m) => m.key === ui.gameMode)) ui.gameMode = 'hiddenQueen';
+ui.plan = { opening: 'none', strategy: 'none', style: 'none', fav: 'none', ...store.get('plan', {}) }; // the coach's last game plan
+/** Fly Coach: your fly makes your moves and you coach it (against a bot, or another coach's fly online). */
+function isCoach() { return !!(G && G.twists && G.twists.coach) && (ui.online || !!ui.bot); }
 const nm = (c) => esc(ui.names[c] || COLOR[c]);
 const isOmni = () => ui.phase === 'menu' || ui.phase === 'over';
 const me = () => ui.viewer;
@@ -103,7 +108,7 @@ function tick() {
   c[c.running] = Math.min(TIME_CONTROL, c[c.running] + (now - c.since));
   c.since = now;
 }
-const untimed = () => !!ui.bot && ui.bot.id === 'fly'; // no clock against the Fly: take your time teaching
+const untimed = () => !!ui.bot && (ui.bot.id === 'fly' || isCoach()); // no clock against the Fly or when coaching against a bot
 function startClock(color) { if (untimed()) return stopClock(); tick(); ui.clock.running = color; ui.clock.since = performance.now(); }
 function stopClock() { tick(); ui.clock.running = null; }
 const timeLeft = (c) => Math.max(0, TIME_CONTROL - ui.clock[c]);
@@ -380,8 +385,9 @@ function beginOnline(mode, g, names, uids = {}) {
   ui.clock = { w: 0, b: 0, running: null, since: 0 };
   ui.ready = { w: false, b: false };
   ui.uids = uids || {}; ui.rate = {}; ui.rated = null;
-  for (const c of [W, B]) { // show both players' ratings for this mode
-    if (ui.uids[c]) Acc.ratingOf(ui.uids[c], mode).then((r) => { if (G === g && r != null) { ui.rate[c] = r; render(); } });
+  if (mode === 'coach') { ui.coachOf = { ...names }; ui.names = { ...names, [ui.viewer]: Fly.NAME }; Fly.newGame(); }
+  for (const c of [W, B]) { // show both players' ratings for this mode (for Fly Coach: their flies' ratings)
+    if (ui.uids[c]) (mode === 'coach' ? Acc.flyRatingOf(ui.uids[c]) : Acc.ratingOf(ui.uids[c], mode)).then((r) => { if (G === g && r != null) { ui.rate[c] = r; render(); } });
   }
   Object.assign(ui, { selected: null, moves: [], tool: null, swapFirst: null, fresh: null, flash: '', flipped: false, showResult: false, drawOffered: false, premoves: [], preSel: false });
   const steps = setupSteps();
@@ -405,6 +411,7 @@ function checkReady() {
   if (ui.phase === 'secret' && ui.ready.w && ui.ready.b) {
     ui.phase = 'play';
     startClock(G.turn);
+    coachTurn();
   }
   render();
 }
@@ -422,6 +429,10 @@ function applyRemote(a) {
         ui.badArmy = !E.setArmy(G, a.color, a.id);
         break;
       case 'setHeart': E.setHeart(G, a.color, a.sq); break;
+      case 'coachFly': // the other coach's fly
+        if (a.fly && typeof a.fly.name === 'string' && a.color !== ui.viewer) { ui.oppFly = { name: a.fly.name.slice(0, 16) || 'The Fly', look: a.fly.look && typeof a.fly.look === 'object' ? a.fly.look : {} }; ui.names[a.color] = ui.oppFly.name; }
+        break;
+      case 'revealPlan': if (a.plan && typeof a.plan === 'object') ui.oppPlan = a.plan; break;
       case 'ready':
         if (a.gid && G.gid && a.gid !== G.gid) return; // from the previous game
         if (ui.badArmy) return;
@@ -526,7 +537,7 @@ function finishReconnect(m) {
   cancelSpin();
   if (G.result) return gameOver();
   if (ui.phase === 'secret') checkReady();
-  if (ui.phase === 'play') startClock(G.turn);
+  if (ui.phase === 'play') { startClock(G.turn); coachTurn(); }
   render();
   if (G.minigame && !ui.mg) startMinigameUI();
 }
@@ -723,10 +734,11 @@ const avatar = (c, cls = '') => `<div class="avatar ${c} ${cls}">${pieceSVG('P',
 function renderBar(el, c) {
   const you = (ui.online || ui.bot) && c === ui.viewer ? ' · you' : '';
   const rate = ui.online && ui.rate && ui.rate[c] != null ? ` · ${ui.rate[c]}` : '';
+  const coach = isCoach() && ui.coachOf && ui.coachOf[c] ? ` · coach ${c === ui.viewer ? 'you' : esc(ui.coachOf[c])}` : '';
   el.innerHTML = `
     ${avatar(c)}
     <div class="who">
-      <div class="name"><span class="nm">${nm(c)}</span><span class="tag">(${COLOR[c]}${you}${rate})</span><span class="chips">${publicChips(c)}</span></div>
+      <div class="name"><span class="nm">${nm(c)}</span><span class="tag">(${COLOR[c]}${coach || you}${rate})</span><span class="chips">${publicChips(c)}</span></div>
       <div class="caps">${capturedHTML(c)}</div>
     </div>
     <div class="clock" data-c="${c}"><span class="ci">${I.clock}</span><span class="ct">${fmtLeft(c)}</span></div>`;
@@ -1006,6 +1018,10 @@ function queenDesc(c) {
 
 function secretItems(c) {
   const t = G.twists, items = [];
+  if (t.coach) {
+    const pl = c === ui.viewer ? ui.plan : ui.oppPlan;
+    if (pl) items.push(`<li><span class="ic">${I.fly}</span><div>Game plan: <b>${['opening', 'strategy', 'style', 'fav'].map((k) => esc(Fly.planItem(k, pl[k]).name)).join(' · ')}</b></div></li>`);
+  }
   if (t.objective) {
     const o = E.objectiveById(G.objectives[c]);
     const prog = Math.min(o.progress(G, c), o.goal);
@@ -1078,6 +1094,15 @@ function setupCard() {
       ${devArmies() ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
       <div class="army-list ${devArmies() ? 'dev' : ''}">${(devArmies() ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
       <button class="btn primary big" data-act="confirm" ${G.armies[c] ? '' : 'disabled'}>${G.armies[c] ? `Lead the ${esc(E.ARMIES[G.armies[c]].name)}` : 'Pick an army'}</button></div>`;
+  }
+  if (step === 'plan') {
+    const lab = { opening: 'Opening', strategy: 'Strategy', style: 'Playstyle', fav: 'Favourite move' };
+    return `<div class="card alert">${head}<h3>${I.fly} ${esc(Fly.NAME)}'s game plan</h3>
+      <p>Choose how your fly plays. It's secret: your opponent only sees it when the game ends.</p>
+      <div class="plan-form">${Object.keys(lab).map((k) => { const cur = Fly.planItem(k, ui.plan[k]); return `<label class="plan-field"><span>${lab[k]}</span>
+        <select data-plan="${k}">${Fly.PLAN[k].map((x) => `<option value="${x.id}" ${x.id === cur.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><small>${esc(cur.desc)}</small></label>`; }).join('')}</div>
+      <p class="muted">In the game it moves by itself. You can shout orders, tap a piece to make it move that one, and reward or zap its moves.</p>
+      <div class="btn-row"><button class="btn" data-act="plan-random">Surprise me</button><button class="btn primary" data-act="confirm">Start the game</button></div></div>`;
   }
   if (step === 'heart') {
     const f = E.findById(G, G.hearts[c]);
@@ -1331,6 +1356,48 @@ function pickMoveTo(i) {
   if (opts.length > 1) { ui.choice = opts; return render(); }
   return doMove(opts[0]);
 }
+// ---------------------------------------------------------------- Fly Coach: the fly moves, you shout orders
+const COACH_MS = 9000;
+let coachTimer = null;
+const coachReady = () => isCoach() && ui.phase === 'play' && !G.result && G.turn === ui.viewer && !!ui.coachT && !ui.coachT.thinking && ui.coachT.g === G;
+function coachCard() {
+  const c = ui.viewer, t = ui.coachT, fly = esc(Fly.NAME), mine = G.turn === c && !G.result;
+  const left = t && t.at ? Math.max(0, t.at - performance.now()) : 0, next = ui.coachNext;
+  const nextName = next == null ? '' : typeof next === 'object' ? next.name : (Fly.ORDERS.find((o) => o.id === next) || {}).name;
+  const status = !mine ? `<h3><span class="spinner"></span>${nm(other(c))} is thinking…</h3><p>${next != null ? `Order ready for ${fly}'s next move: <b>${esc(nextName)}</b>` : `Pick an order now and ${fly} follows it on its next move.`}</p>`
+    : t && t.thinking ? `<h3><span class="spinner"></span>${fly} is thinking…</h3><p>Watch its brain light up below.</p>`
+    : `<h3>${I.fly} ${fly}'s move</h3><div class="coach-timer"><i style="animation-duration:${COACH_MS}ms;animation-delay:-${Math.round(COACH_MS - left)}ms"></i></div><p>It moves by itself when the bar runs out. Shout an order, or tap one of your pieces to make it move that one.</p>`;
+  return `<div class="card coach-card">${status}
+    <div class="coach-orders">${Fly.ORDERS.map((o) => `<button class="btn small ${next === o.id ? 'on' : ''}" data-act="coach-order" data-order="${o.id}">${esc(o.name)}</button>`).join('')}</div>
+    ${mine && t && !t.thinking ? '<button class="btn primary" data-act="coach-go">Let it decide now</button>' : ''}
+    ${G.check === c ? '<p><b class="check-txt">Check!</b> It has to get its king to safety.</p>' : ''}
+    ${ui.flash ? `<div class="flash">${ui.flash}</div>` : ''}</div>`;
+}
+/** Your fly's turn: give the coach a few seconds, then it decides (sooner if an order is waiting). */
+function coachTurn() {
+  if (!isCoach() || ui.phase !== 'play' || G.result || G.turn !== ui.viewer) return;
+  if (ui.coachT && ui.coachT.g === G && ui.coachT.hist === G.history.length) return;
+  clearTimeout(coachTimer);
+  const queued = ui.coachNext; ui.coachNext = null;
+  ui.coachT = { g: G, hist: G.history.length, at: performance.now() + COACH_MS };
+  coachTimer = setTimeout(() => coachGo(queued), queued != null ? 600 : COACH_MS);
+}
+function coachGo(order) {
+  clearTimeout(coachTimer);
+  if (!isCoach() || ui.phase !== 'play' || G.result || G.turn !== ui.viewer || (ui.coachT && ui.coachT.thinking && ui.coachT.g === G)) return;
+  if (ui.spinning || ui.mg || (ui.online && ui.net && ui.net.status !== 'connected')) { coachTimer = setTimeout(() => coachGo(order), 1000); return; }
+  const game = G, hist = G.history.length;
+  ui.coachT = { g: G, hist, thinking: true };
+  let action = null;
+  try { action = Fly.chooseAction(G, { plan: ui.plan, order }); } catch (e) { console.error(e); }
+  if (!action || action.type !== 'move') action = Bot.chooseAction(G);
+  render();
+  coachTimer = setTimeout(() => {
+    if (G !== game || G.history.length !== hist || G.turn !== ui.viewer || G.result || ui.phase !== 'play' || !action) return;
+    doMove({ ...action.move });
+  }, 1100);
+}
+
 function playCard() {
   if (ui.choice) return choiceCard();
   if (ui.predict) return predictCard();
@@ -1453,6 +1520,9 @@ function renderPanel() {
   } else if (ui.phase === 'secret') {
     const items = secretItems(ui.viewer);
     body = connectionCard() + setupCard() + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
+  } else if (ui.phase === 'play' && isCoach()) {
+    const items = secretItems(ui.viewer);
+    body = connectionCard() + drawOfferCard() + coachCard() + '<div class="card fly-card" id="fly-slot"></div>' + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
   } else if (ui.phase === 'play') {
     const showSecrets = ui.online || ui.bot || G.turn === ui.viewer;
     const items = showSecrets ? secretItems(ui.viewer) : '';
@@ -1460,8 +1530,8 @@ function renderPanel() {
   } else {
     body = connectionCard() + (ui.review ? reviewCard() : overCard());
   }
-  const flyHere = ui.bot && ui.bot.id === 'fly' && (ui.phase === 'play' || ui.phase === 'over') && !ui.review;
-  if (flyHere) body = `<div class="card fly-card" id="fly-slot"></div>${body}`;
+  const flyHere = ((ui.bot && ui.bot.id === 'fly') || isCoach()) && (ui.phase === 'play' || ui.phase === 'over') && !ui.review;
+  if (flyHere && !body.includes('id="fly-slot"')) body = `<div class="card fly-card" id="fly-slot"></div>${body}`;
   if (ui.phase !== 'menu') body += movesHTML();
   const playing = ui.phase === 'play' && !G.result && (ui.online ? ui.net && ui.net.status === 'connected' : G.turn === ui.viewer);
   panel.innerHTML = `
@@ -1530,7 +1600,7 @@ function traitorReady(c) {
   return G.twists.traitor && tr && !tr.used && !!E.findById(G, tr.id);
 }
 
-const setupSteps = () => [...['hiddenQueen', 'traitor', 'objective', 'mines', 'shifter'].filter((k) => G.twists[k]), ...(G.twists.history ? ['army', 'heart'] : [])];
+const setupSteps = () => [...['hiddenQueen', 'traitor', 'objective', 'mines', 'shifter'].filter((k) => G.twists[k]), ...(G.twists.history ? ['army', 'heart'] : []), ...(G.twists.coach ? ['plan'] : [])];
 
 function handoff(color, purpose = 'turn') {
   ui.selected = null; ui.moves = []; ui.tool = null; ui.swapFirst = null;
@@ -1558,7 +1628,7 @@ function runSetup() {
   while (ui.setupQueue.length && !ui.setupQueue[0].steps.length) ui.setupQueue.shift();
   if (!ui.setupQueue.length) {
     ui.phase = 'play';
-    if (ui.bot) { startClock(G.turn); render(); return botTurn(); }
+    if (ui.bot) { startClock(G.turn); coachTurn(); render(); return botTurn(); }
     render();
     return handoff(G.turn);
   }
@@ -1569,6 +1639,7 @@ function runSetup() {
 }
 
 function startLocalGame(mode) {
+  if (mode === 'coach') return startBotGame(mode, 'v1');
   showGame();
   netTeardown();
   cancelSpin();
@@ -1594,13 +1665,14 @@ function startBotGame(mode, id = 'v1') {
   const plain = mode === 'plain'; // chess without a twist: what the Fly learns on
   if (!plain) { ui.gameMode = mode; store.set('mode', mode); }
   G = E.newGame(plain ? {} : { [mode]: true });
-  if (!BOTS[id]) id = 'v1';
+  if (!BOTS[id] || (mode === 'coach' && id === 'fly')) id = 'v1'; // your fly can't coach against itself
   const botColor = Math.random() < 0.5 ? W : B; // you get White or Black at random
   ui.bot = { color: botColor, id };
   ui.viewer = other(botColor);
   ui.names = { [ui.viewer]: ui.myName || ui.localNames.w || 'You', [botColor]: BOTS[id].name };
   resetTransient();
   ui.plain = plain;
+  if (mode === 'coach') { ui.names[ui.viewer] = Fly.NAME; ui.coachOf = { [ui.viewer]: 'you' }; Fly.newGame(); }
   ui.clock = { w: 0, b: 0, running: null, since: 0 };
   Object.assign(ui, { selected: null, moves: [], tool: null, swapFirst: null, fresh: null, flash: '', flipped: false, showResult: false, drawOffered: false, premoves: [], preSel: false });
   BOTS[id].engine.setup(G, ui.bot.color);
@@ -1704,12 +1776,13 @@ function rematch() {
 }
 
 function afterAction() {
-  achievementCheck(false);
+  if (!isCoach()) achievementCheck(false);
   // A piece picked up during the opponent's turn stays picked up when your turn starts.
   const held = ui.preSel && !ui.premoves.length && G.turn === ui.viewer && !G.result ? ui.selected : null;
   ui.selected = null; ui.moves = []; ui.tool = null; ui.swapFirst = null; ui.preSel = false;
   if (G.result) return gameOver();
   if (held != null && G.board[held] && G.board[held].owner === ui.viewer) { ui.selected = held; ui.moves = E.legalMoves(G, held); }
+  coachTurn();
   if (ui.bot) { startClock(G.turn); render(); runPremove(); return botTurn(); }
   if (ui.online || G.turn === ui.viewer) { startClock(G.turn); render(); return runPremove(); } // online, or a bonus move
   stopClock();
@@ -1720,8 +1793,8 @@ function afterAction() {
 let handoffTimer = null;
 /** Clear everything a previous game might have left running, so a new game always starts playable. */
 function resetTransient() {
-  clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer);
-  ui.plain = false; ui.badArmy = false;
+  clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer); clearTimeout(coachTimer);
+  ui.plain = false; ui.badArmy = false; ui.coachT = null; ui.coachNext = null; ui.oppPlan = null; ui.oppFly = null; ui.coachOf = null;
   ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
   ui.frames = []; ui.review = null; ui.analysis = null; ui.armyIntro = false; ui.choice = null;
@@ -1732,6 +1805,7 @@ function resetTransient() {
 
 function gameOver() {
   stopClock();
+  clearTimeout(coachTimer);
   ui.phase = 'over';
   ui.showResult = true;
   ui.drawOffered = false;
@@ -1743,7 +1817,7 @@ function gameOver() {
   sound('end');
   render();
   reportResult();
-  achievementCheck(true);
+  if (!isCoach()) achievementCheck(true);
   forgetActive();
 }
 
@@ -1754,6 +1828,12 @@ function reportResult() {
   ui.rated = null;
   const me = Acc.me();
   if (!G.result) return;
+  if (isCoach()) { // your fly learns from the result; online, it also counts on the fly leaderboard
+    Fly.result(outcomeFor(ui.viewer)); syncFly();
+    if (!ui.online) return;
+    sendAct({ kind: 'revealPlan', plan: ui.plan });
+    return rateFly();
+  }
   if (ui.bot && ui.bot.id === 'fly') return Fly.result(outcomeFor(ui.bot.color)); // its record lives with the fly, on this device
   if (ui.bot) { if (me) Acc.reportBot(ui.bot.id, ui.gameMode, outcomeFor(ui.viewer)); return; }
   if (!ui.online) return;
@@ -1785,6 +1865,49 @@ function reportResult() {
   Acc.report(game.gid, ui.gameMode, color, outcomeFor(color), opp)
     .then((g) => { if (!show(g)) setTimeout(poll, 1500); })
     .catch((e) => { if (G === game) { ui.rated = { text: e.message }; render(); } });
+}
+
+/** Fly Coach online: both coaches report, then both flies' ratings change (+50 / -50, like player ratings). */
+function rateFly() {
+  if (!Acc.me()) { ui.rated = { text: `Sign in so ${Fly.NAME}'s games count on the fly leaderboard.` }; return render(); }
+  const opp = ui.uids && ui.uids[other(ui.viewer)];
+  if (!opp || !G.gid) { ui.rated = { text: 'Unrated: the other coach isn’t signed in.' }; return render(); }
+  const game = G, color = ui.viewer;
+  ui.rated = { text: 'Saving the result for the fly leaderboard…' };
+  render();
+  const show = (g) => {
+    if (G !== game) return true;
+    if (!g || g.pending) return false;
+    if (g.result === 'disputed') ui.rated = { text: 'The two results didn’t match, so this game wasn’t rated.' };
+    else {
+      const d = color === W ? g.white_delta : g.black_delta, now = color === W ? g.white_rating : g.black_rating;
+      ui.rated = { cls: d > 0 ? 'up' : d < 0 ? 'down' : '', html: `Fly rating: <b>${d >= 0 ? '+' : ''}${d}</b>${now != null ? `, ${esc(Fly.NAME)} is now <b>${now}</b>` : ''}.` };
+      if (now != null) ui.rate[color] = now;
+    }
+    render();
+    return true;
+  };
+  let tries = 0;
+  const poll = () => Acc.flyGameResult(game.gid).then((g) => {
+    if (show(g) || ++tries > 12) { if (tries > 12 && G === game) { ui.rated = { text: 'Waiting for the other coach to confirm the result. It counts once they do.' }; render(); } return; }
+    setTimeout(poll, 1500);
+  }).catch(() => {});
+  Acc.reportFly(game.gid, color, outcomeFor(color), opp)
+    .then((g) => { if (!show(g)) setTimeout(poll, 1500); })
+    .catch((e) => { if (G === game) { ui.rated = { text: e.message }; render(); } });
+}
+// Your fly's name and outfit go on the leaderboard (only when you're signed in).
+let syncTimer = null;
+function syncFly() { clearTimeout(syncTimer); syncTimer = setTimeout(() => { if (Acc.me()) Acc.saveFly(Fly.card()).catch(() => {}); }, 800); }
+Fly.on((what) => { if (what === 'look' || what === 'name') syncFly(); });
+function flyRows(rows) {
+  return rows.length ? rows.map((r, i) => `<li><span class="rank">${i + 1}</span><img class="fly-mini" alt="" src="${FlyUI.portrait(r.look || {}, 46, 40)}"><span class="who">${esc(r.name)}<small>Coach: ${esc(r.coach || 'unknown')}</small></span><span class="muted">${r.wins}–${r.losses}${r.draws ? '–' + r.draws : ''}</span><b>${r.rating}</b></li>`).join('')
+    : '<li class="muted">No flies on the board yet. Sign in and coach yours in a Fly Coach game to be first.</li>';
+}
+function loadFlyLeaders(el, limit) {
+  if (!el) return;
+  Acc.flyLeaderboard(limit).then((rows) => { if (el.isConnected) el.innerHTML = flyRows(rows); })
+    .catch((e) => { if (el.isConnected) el.innerHTML = `<li class="muted">${esc(e.message)}</li>`; });
 }
 
 // ---------------------------------------------------------------- accounts: sidebar button and account window
@@ -1829,7 +1952,7 @@ function openAccount(note = '') {
   modal.classList.remove('hidden');
   Acc.getProfile(me.username).then((p) => {
     if (!Acc.me() || modal.classList.contains('hidden') || !p) return;
-    const rows = MODES.map((m) => {
+    const rows = MODES.filter((m) => m.key !== 'coach').map((m) => {
       const r = p.ratings.find((x) => x.mode === m.key);
       return `<tr><td>${m.icon} ${m.name}</td><td class="num">${r ? `<b>${r.rating}</b>` : '<span class="muted">1200</span>'}</td><td class="num">${r ? `${r.wins}–${r.losses}–${r.draws}` : '<span class="muted">no games</span>'}</td></tr>`;
     }).join('');
@@ -1972,12 +2095,12 @@ function doBuy(type, at) {
 }
 
 function canAct() {
-  return !ui.spinning && !ui.mg && !(ui.online && ui.net && ui.net.status !== 'connected') && ui.phase === 'play' && !G.result && G.turn === ui.viewer && !ui.premoves.length && overlay.classList.contains('hidden');
+  return !isCoach() && !ui.spinning && !ui.mg && !(ui.online && ui.net && ui.net.status !== 'connected') && ui.phase === 'play' && !G.result && G.turn === ui.viewer && !ui.premoves.length && overlay.classList.contains('hidden');
 }
 
 // ---------------------------------------------------------------- premoves (online and bot games)
 let preTimer = null;
-const canPremove = () => !ui.spinning && !ui.mg && (ui.online || !!ui.bot) && ui.phase === 'play' && !G.result && G.turn !== ui.viewer
+const canPremove = () => !isCoach() && !ui.spinning && !ui.mg && (ui.online || !!ui.bot) && ui.phase === 'play' && !G.result && G.turn !== ui.viewer
   && !ui.predict && overlay.classList.contains('hidden');
 
 /** The board as it will look once the queued premoves are played. */
@@ -2168,6 +2291,13 @@ boardEl.addEventListener('pointerdown', (e) => {
     if (step === 'heart') E.setHeart(G, ui.viewer, i);
     return render();
   }
+  if (isCoach()) { // the coach can't move pieces, only point at one
+    const p = G.board[i];
+    if (ui.phase !== 'play' || G.result || !p || p.owner !== ui.viewer) return;
+    const order = { piece: i, name: `Move your ${PIECE_NAME[p.type].toLowerCase()} on ${E.sqName(i)}`, say: 'This one!' };
+    if (coachReady()) return coachGo(order);
+    ui.coachNext = order; return render();
+  }
   if (canPremove()) return onPremoveDown(i, e);
   if (!canAct()) return;
   if (ui.tool === 'swap') return onSwapClick(i);
@@ -2257,6 +2387,10 @@ window.addEventListener('pointerup', (e) => {
 });
 
 // ---------------------------------------------------------------- panel actions
+panel.addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-plan]'); if (!sel) return;
+  ui.plan = { ...ui.plan, [sel.dataset.plan]: sel.value }; store.set('plan', ui.plan); render();
+});
 panel.addEventListener('click', (e) => {
   const jump = e.target.closest('[data-frame]');
   if (jump && ui.review) return reviewGo(+jump.dataset.frame);
@@ -2275,6 +2409,9 @@ panel.addEventListener('click', (e) => {
       return render();
     }
     case 'pick-extra': return openExtraPicker();
+    case 'plan-random': for (const k of Object.keys(Fly.PLAN)) { const l = Fly.PLAN[k]; ui.plan[k] = l[1 + Math.floor(Math.random() * (l.length - 1))].id; } store.set('plan', ui.plan); return render();
+    case 'coach-order': { const id = btn.dataset.order; if (coachReady()) return coachGo(id); ui.coachNext = ui.coachNext === id ? null : id; return render(); }
+    case 'coach-go': return coachReady() ? coachGo(null) : undefined;
     case 'heart-random': { if (currentStep() !== 'heart') return; const own = []; G.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(G, c, own[Math.floor(Math.random() * own.length)]); return render(); }
     case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, devArmies()); sound('move'); } return render();
     case 'dev-tap': { const now = Date.now(); ui.devTaps = (ui.devTaps || []).filter((x) => now - x < 2500).concat(now); if (ui.devTaps.length >= 7) { ui.devTaps = []; devOn(); } return; }
@@ -2319,6 +2456,7 @@ panel.addEventListener('click', (e) => {
       if (step === 'shifter') sendAct({ kind: 'setShifter', color: c, sq: E.findById(G, G.shifter[c]).sq });
       if (step === 'army') sendAct({ kind: 'setArmy', color: c, id: G.armies[c] });
       if (step === 'heart') sendAct({ kind: 'setHeart', color: c, sq: E.findById(G, G.hearts[c]).sq });
+      if (step === 'plan') { sendAct({ kind: 'coachFly', color: c, fly: Fly.card() }); syncFly(); }
       ui.setupQueue[0].steps.shift();
       if (ui.setupQueue[0].steps[0] === 'heart' && G.armies[c] !== 'pirates') ui.setupQueue[0].steps.shift(); // only pirates hide a heart
       if (ui.online) {
@@ -2381,10 +2519,20 @@ function openFly() {
   ui.lobbyOpen = false;
   modal.innerHTML = `<div class="modal fly-modal" role="dialog" aria-label="My Fly">
     <div class="modal-head"><h2>${I.fly} My Fly</h2><button class="btn ghost small" data-close>✕</button></div>
-    <div class="modal-body"><div id="fly-home"></div><button class="btn primary big" id="fly-play">Play chess with it</button></div></div>`;
+    <div class="modal-body"><div id="fly-home"></div>
+      <div class="btn-row fly-go"><button class="btn primary big" id="fly-play">Play chess with it</button><button class="btn big secondary" id="fly-coach">${I.fly} Coach it in a game</button></div>
+      <div class="card leader fly-lb"><h3>${I.trophy} Fly leaderboard</h3><ol id="fly-board"><li class="muted">Loading…</li></ol><p class="muted" id="fly-mine"></p></div></div></div>`;
   modal.classList.remove('hidden');
   FlyUI.mount($('fly-home'), 'act');
   $('fly-play').addEventListener('click', () => startBotGame('plain', 'fly'));
+  $('fly-coach').addEventListener('click', () => openNewGame('coach'));
+  loadFlyLeaders($('fly-board'), 10);
+  const me = Acc.me(), mine = $('fly-mine');
+  if (!me) mine.textContent = `Sign in to put ${Fly.NAME} on the leaderboard. Its rating changes in online Fly Coach games.`;
+  else {
+    syncFly();
+    Acc.flyOf(me.id).then((f) => { if (mine.isConnected) mine.textContent = f && f.games ? `${Fly.NAME}: rating ${f.rating}, ${f.wins} won, ${f.losses} lost, ${f.draws} drawn in Fly Coach games.` : `${Fly.NAME} starts at 1200. Its rating changes in online Fly Coach games.`; }).catch(() => {});
+  }
 }
 function cancelLobby() {
   if (ui.net && !ui.online) netTeardown();
@@ -2436,7 +2584,7 @@ function openNewGame(preMode) {
         </div>
         <div class="bot-pick hidden" id="bot-pick">
           <div class="section-label">Choose your opponent</div>
-          ${Object.entries(BOTS).map(([id, b]) => `
+          ${Object.entries(BOTS).filter(([id]) => !(mode === 'coach' && id === 'fly')).map(([id, b]) => `
             <button class="bot-card" data-bot="${id}">
               <span class="bot-av">${b.icon}</span>
               <span><span class="bot-name">${esc(b.name)}</span><span class="bot-tag">${esc(b.tag)}</span></span>
@@ -2454,6 +2602,7 @@ function openNewGame(preMode) {
       </div></div>`;
     modal.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { saveForm(); mode = b.dataset.mode; draw(); }));
     $('play-local').addEventListener('click', () => { saveForm(); startLocalGame(mode); });
+    if (mode === 'coach') { $('play-local').disabled = true; $('play-local').title = 'Fly Coach needs a fly on each side: play a bot or online'; }
     $('play-bot').addEventListener('click', () => { $('bot-pick').classList.toggle('hidden'); $('bot-pick').scrollIntoView({ block: 'nearest' }); });
     modal.querySelectorAll('[data-bot]').forEach((b) => b.addEventListener('click', () => { saveForm(); startBotGame(mode, b.dataset.bot); }));
     $('play-online').addEventListener('click', () => { saveForm(); ui.gameMode = mode; store.set('mode', mode); openLobby(); });
@@ -2664,6 +2813,7 @@ function renderHome() {
       </button>`).join('')}</div>
     <div class="home-row">
       <div class="card leader"><h3>${I.trophy} Top players</h3><ol id="leaders"><li class="muted">Loading…</li></ol></div>
+      <div class="card leader fly-lb"><h3>${I.fly} Top flies</h3><ol id="fly-leaders"><li class="muted">Loading…</li></ol></div>
       <div class="card how"><h3>${I.book} How it works</h3>
         <p>Pick a mode and set up your secret, like which pawn is your hidden queen. Then play real chess: checkmate still wins. Your opponent only sees what's on the board.</p>
         <button class="btn" data-home="rules">Read the rules</button></div>
@@ -2681,6 +2831,7 @@ function renderHome() {
   }));
   renderHomeAccount();
   loadLeaders();
+  loadFlyLeaders($('fly-leaders'), 5);
   startDemo();
 }
 function renderHomeAccount() {

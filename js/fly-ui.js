@@ -17,7 +17,8 @@ el.innerHTML = `
   <div class="fly-brain"><canvas class="fly-cortex" aria-label="The fly's brain in 3D. Drag to turn it."></canvas><div class="fly-phase"></div></div>
   <div class="fly-vote"><span>Stay away</span><div class="fly-bar"><i></i></div><span>Go for it</span></div>
   <div class="fly-options"></div>
-  <div class="fly-more"></div>`;
+  <div class="fly-more"></div>
+  <div class="fly-wardrobe"></div>`;
 const q = (s) => el.querySelector(s), world = q('.fly-world'), cortex = q('.fly-cortex');
 let mode = 'move', onReply = null, resultNote = '';
 
@@ -105,15 +106,77 @@ function live(dt, t) {
   }
   fly.z += ((fly.act === 'fly' ? 1 : 0) - fly.z) * Math.min(1, dt / 260); fly.zap = Math.max(0, fly.zap - dt / 700); fly.gulp *= Math.exp(-dt / 300);
 }
-function drawFly(g, s, t) {
+// ---------------------------------------------------------------- its wardrobe
+const LOOKS = [
+  { key: 'shoes', name: 'High-top sneakers', opts: { none: 'None', red: 'Red, white & black', royal: 'Royal blue', bred: 'Black & red', white: 'All white', mint: 'Mint & white', gold: 'Gold' } },
+  { key: 'glasses', name: 'Sunglasses', opts: { none: 'None', black: 'Black shades', aviator: 'Gold aviators', heart: 'Pink hearts', mirror: 'Blue mirrors' } },
+  { key: 'cap', name: 'Baseball cap', opts: { none: 'None', red: 'Red', blue: 'Blue', black: 'Black', green: 'Green', white: 'White', pink: 'Pink' } },
+  { key: 'chain', name: 'Chain', opts: { none: 'None', gold: 'Gold', silver: 'Silver' } },
+  { key: 'bow', name: 'Bow tie', opts: { none: 'None', red: 'Red', black: 'Black', purple: 'Purple' } },
+];
+const SHOE = { red: ['#c8102e', '#fff', '#111'], royal: ['#1f4fb4', '#fff', '#111'], bred: ['#111', '#c8102e', '#c8102e'], white: ['#f4f4f4', '#fff', '#ddd'], mint: ['#7fd6b8', '#fff', '#2f6f5a'], gold: ['#d9a92b', '#fff3c4', '#7a5a10'] };
+const CAP = { red: '#c8102e', blue: '#1f4fb4', black: '#1b1b1b', green: '#2e7d32', white: '#f2f2f2', pink: '#f06292' };
+const BOW = { red: '#d32f2f', black: '#151515', purple: '#7b3fb8' };
+const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(Math.max(0, Math.min(255, v * k)))); return `rgb(${c})`; };
+const rr = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
+function shoe(g, x, y, a, c) { // a little high-top, toe pointing along the leg
+  const [up, sole, accent] = SHOE[c] || SHOE.red;
+  g.save(); g.translate(x, y); g.rotate(a); g.lineWidth = 0.35; g.strokeStyle = '#0008';
+  g.fillStyle = sole; rr(g, -1.6, -1.9, 7.2, 3.8, 1.8); g.fill(); g.stroke();
+  g.fillStyle = up; rr(g, -1.3, -1.6, 5.4, 3.2, 1.5); g.fill();
+  g.fillStyle = sole; rr(g, 3.1, -1.3, 2, 2.6, 1.2); g.fill();
+  g.strokeStyle = accent; g.lineWidth = 0.7; g.beginPath(); g.moveTo(0.4, -1.4); g.quadraticCurveTo(2.2, 0.2, 3.2, 1.3); g.stroke(); // the side stripe
+  g.fillStyle = '#111'; g.beginPath(); g.arc(-0.3, 0, 1, 0, TAU); g.fill(); // ankle opening
+  g.strokeStyle = '#fff'; g.lineWidth = 0.3; for (const lx of [1, 1.8, 2.6]) { g.beginPath(); g.moveTo(lx, -0.6); g.lineTo(lx, 0.6); g.stroke(); } // laces
+  g.restore();
+}
+function wear(g, look, t) {
+  if (look.chain && look.chain !== 'none') { // a chain over the front of the thorax
+    const gold = look.chain === 'gold'; g.lineWidth = 0.45;
+    for (let i = 0; i <= 10; i++) { const a = -1 + i / 5, x = 4.8 - 1.8 * a * a, y = a * 4.8; g.fillStyle = gold ? (i % 2 ? '#f6d365' : '#c9952b') : (i % 2 ? '#f2f2f2' : '#a9a9a9'); g.beginPath(); g.arc(x, y, 0.75, 0, TAU); g.fill(); }
+    g.fillStyle = gold ? '#e8b931' : '#cfcfcf'; g.beginPath(); g.arc(3.3, 0, 1.4, 0, TAU); g.fill(); g.strokeStyle = gold ? '#9a6b12' : '#777'; g.stroke();
+  }
+  if (look.bow && look.bow !== 'none') {
+    const c = BOW[look.bow] || BOW.red; g.fillStyle = c; g.strokeStyle = shade(c, 0.55); g.lineWidth = 0.4;
+    for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(4.6, 0); g.lineTo(3, sd * 3.8); g.lineTo(6.2, sd * 3.8); g.closePath(); g.fill(); g.stroke(); }
+    g.beginPath(); g.arc(4.6, 0, 1, 0, TAU); g.fill(); g.stroke();
+  }
+  if (look.cap && look.cap !== 'none') { // seen from above: the crown, then the brim (forwards, or backwards)
+    const c = CAP[look.cap] || CAP.red, back = !!look.capBack;
+    g.fillStyle = shade(c, 0.78); g.strokeStyle = shade(c, 0.5); g.lineWidth = 0.4;
+    g.beginPath(); if (back) g.ellipse(4.9, 0, 3.1, 3.2, 0, Math.PI / 2, Math.PI * 1.5); else g.ellipse(11.4, 0, 3.6, 3.4, 0, -Math.PI / 2, Math.PI / 2); g.fill(); g.stroke();
+    g.fillStyle = c; g.beginPath(); g.ellipse(8.3, 0, 3.6, 3.3, 0, 0, TAU); g.fill(); g.stroke();
+    g.strokeStyle = shade(c, 0.6); g.lineWidth = 0.3; for (const a of [0.9, 2.2, 4.1, 5.4]) { g.beginPath(); g.moveTo(8.3, 0); g.lineTo(8.3 + Math.cos(a) * 3.4, Math.sin(a) * 3.1); g.stroke(); }
+    if (back) { g.fillStyle = shade(c, 0.6); g.fillRect(5, -1.1, 0.9, 2.2); }
+    g.fillStyle = shade(c, 0.6); g.beginPath(); g.arc(8.3, 0, 0.6, 0, TAU); g.fill();
+  }
+  if (look.glasses && look.glasses !== 'none') {
+    const k = look.glasses;
+    for (const sd of [-1, 1]) {
+      const x = 10.4, y = sd * 3.9;
+      if (k === 'heart') { g.fillStyle = '#ff5fa2'; g.strokeStyle = '#b0125b'; g.lineWidth = 0.4; g.beginPath(); g.moveTo(x + 2.4, y); g.bezierCurveTo(x + 1.2, y - 3, x - 2.4, y - 1.8, x - 1.4, y); g.bezierCurveTo(x - 2.4, y + 1.8, x + 1.2, y + 3, x + 2.4, y); g.fill(); g.stroke(); continue; }
+      const lens = g.createLinearGradient(x - 2, y - 2, x + 2, y + 2);
+      if (k === 'mirror') { lens.addColorStop(0, '#9fe3ff'); lens.addColorStop(1, '#1e5bd8'); } else if (k === 'aviator') { lens.addColorStop(0, '#7a5230'); lens.addColorStop(1, '#2a1a0c'); } else { lens.addColorStop(0, '#3a3a3a'); lens.addColorStop(1, '#050505'); }
+      g.fillStyle = lens; g.strokeStyle = k === 'aviator' ? '#e0b84a' : '#111'; g.lineWidth = k === 'aviator' ? 0.55 : 0.7;
+      g.beginPath(); g.ellipse(x, y, k === 'aviator' ? 2.4 : 2.6, k === 'aviator' ? 2.9 : 2.4, 0, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = '#ffffffaa'; g.beginPath(); g.ellipse(x + 0.8, y - sd * 0.9, 0.7, 0.4, 0.6, 0, TAU); g.fill();
+    }
+    g.strokeStyle = look.glasses === 'aviator' ? '#e0b84a' : look.glasses === 'heart' ? '#b0125b' : '#111'; g.lineWidth = 0.6;
+    g.beginPath(); g.moveTo(11.6, -1.6); g.quadraticCurveTo(12.6, 0, 11.6, 1.6); g.stroke(); // the bridge
+    for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(8.4, sd * 5.4); g.lineTo(5.6, sd * 4.6); g.stroke(); } // the arms
+  }
+}
+function drawFly(g, s, t, look = (F.life && F.life.look) || {}) {
   const L = (x1, y1, x2, y2, x3, y3) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x3, y3); g.stroke(); };
-  const step = fly.moving && fly.z < 0.5 ? t / 45 : 0, buzz = fly.z > 0.3 || fly.act === 'dance';
+  const step = fly.moving && fly.z < 0.5 ? t / 45 : 0, buzz = fly.z > 0.3 || fly.act === 'dance', feet = [];
   g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#2b211a'; g.lineWidth = 1.5;
   for (const side of [-1, 1]) [[5, 11, 13], [0, 0, 14], [-4, -11, 14]].forEach(([x, sx, sy], i) => {
     let k = Math.sin(step + (i % 2 ? 0 : Math.PI) + (side > 0 ? Math.PI : 0)) * (step ? 3 : 0), y = sy;
     if (fly.act === 'groom' && i === 0) { k = 5 + Math.sin(t / 60) * 2; y = 3; } // rubbing its front legs
-    L(x, side * 3, x + sx * 0.5 + k * 0.5, side * (y * 0.65), x + sx + k, side * y);
+    const kx = x + sx * 0.5 + k * 0.5, ky = side * (y * 0.65), fx = x + sx + k, fy = side * y;
+    L(x, side * 3, kx, ky, fx, fy); feet.push([fx, fy, Math.atan2(fy - ky, fx - kx)]);
   });
+  if (look.shoes && look.shoes !== 'none') for (const [x, y, a] of feet) shoe(g, x, y, a, look.shoes);
   g.fillStyle = '#a8793f'; g.beginPath(); g.ellipse(-9, 0, 9, 5.6, 0, 0, TAU); g.fill(); // abdomen, striped
   g.strokeStyle = '#4a3018'; g.lineWidth = 1.7; for (const x of [-6, -10, -14]) { const h = 5.1 * Math.sqrt(Math.max(0, 1 - ((x + 9) / 9) ** 2)); g.beginPath(); g.moveTo(x, -h); g.quadraticCurveTo(x - 2, 0, x, h); g.stroke(); }
   g.fillStyle = '#8d6233'; g.beginPath(); g.ellipse(2, 0, 6.2, 5.2, 0, 0, TAU); g.fill();
@@ -127,6 +190,18 @@ function drawFly(g, s, t) {
     g.save(); g.translate(1, side * 3); g.rotate(side * -flap); g.fillStyle = `rgba(215,230,245,${buzz ? 0.34 : 0.46})`; g.strokeStyle = 'rgba(120,140,160,.75)'; g.lineWidth = 0.6;
     g.beginPath(); g.ellipse(-10, side * 1.5, 11, 4.3, 0, 0, TAU); g.fill(); g.stroke(); g.beginPath(); g.moveTo(0, 0); g.lineTo(-19, side * 2.4); g.moveTo(-3, side); g.lineTo(-17, side * -0.6); g.stroke(); g.restore();
   }
+  wear(g, look, t);
+}
+/** A still picture of a fly in its outfit, for the leaderboard and the wardrobe. */
+const portraits = new Map();
+function portrait(look = {}, w = 88, h = 64) {
+  const key = JSON.stringify(look) + w + 'x' + h;
+  if (portraits.has(key)) return portraits.get(key);
+  const c = document.createElement('canvas'), d = 2; c.width = w * d; c.height = h * d;
+  const g = c.getContext('2d'), keep = { ...fly }; Object.assign(fly, { moving: false, z: 0, act: 'walk' });
+  const sc = Math.min(w / 40, h / 46) * d; g.translate(w * d / 2, h * d / 2 - sc); g.rotate(-Math.PI / 2); g.scale(sc, sc); drawFly(g, sc, 0, look);
+  Object.assign(fly, keep);
+  const url = c.toDataURL(); if (portraits.size > 60) portraits.clear(); portraits.set(key, url); return url;
 }
 function drawWorld(t) {
   const [g, W, H, d] = fit(world); if (!W || !H) return;
@@ -148,6 +223,7 @@ function drawWorld(t) {
 const FEEL = { calm: 'Calm', happy: 'Happy', sad: 'Sulking', scared: 'Scared' };
 const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100));
 function thoughtFor(x) {
+  if (x.order) return x.order.followed ? `${pick(['Yes, coach!', 'On it, coach!', 'You got it!'])} ${x.order.say || ''} ${x.what}!` : x.order.ok ? `Hmm, I'd rather play ${x.what}.` : `I can't do “${x.order.name}” right now, coach. ${x.what} instead.`;
   const f = x.value * (x.force || 1), tag = x.tags[0] && x.tags.find((k) => !['center', 'edge', 'again'].includes(k)) || x.tags[0];
   if (F.lessons() < 3 && Math.abs(f) < 0.06) return pick(['I moved a thing! Was that good?', 'What is this place? I pushed something.', 'Square. Other square. Is this right?']);
   if (Math.abs(f) < 0.06) return pick([`No idea about ${x.what}. Tell me?`, `${x.what}… I'm just guessing.`]);
@@ -164,13 +240,25 @@ function refresh() {
   const more = q('.fly-more');
   if (mode !== 'act') { more.innerHTML = ''; return; }
   const r = L.recent, ok = r.filter((v) => v > 0).length, g = L.games;
+  let group = '';
   more.innerHTML = `<h4>What it has learnt</h4>
-    ${F.beliefs().map((b) => `<div class="fly-belief"><span>${b.name}</span><div class="fly-bar"><i class="${b.value < 0 ? 'no' : 'go'}" style="left:${b.value < 0 ? 50 + b.value * 50 : 50}%;width:${Math.abs(b.value) * 50}%"></i></div></div>`).join('')}
+    ${F.beliefs().map((b) => `${b.group !== group ? `<div class="fly-group">${esc(group = b.group)}</div>` : ''}<div class="fly-belief"><span>${b.name}</span><div class="fly-bar"><i class="${b.value < 0 ? 'no' : 'go'}" style="left:${b.value < 0 ? 50 + b.value * 50 : 50}%;width:${Math.abs(b.value) * 50}%"></i></div></div>`).join('')}
     <p class="fly-facts">${L.good} reward${L.good === 1 ? '' : 's'} and ${L.bad} zap${L.bad === 1 ? '' : 's'} so far${next ? `, ${next[0] - F.lessons()} more to become ${next[1]}` : ''}. ${r.length >= 5 ? `You liked ${ok} of its last ${r.length} taught moves. ` : ''}Games: ${g.win} won, ${g.loss} lost, ${g.draw} drawn. Each win or loss also teaches it a little.</p>
     <details class="fly-about"><summary>About this brain</summary><p>The shape is the real averaged fruit fly brain (JRC2018U) from <a href="https://virtualflybrain.org" target="_blank" rel="noopener">Virtual Fly Brain</a>, with ${neurons.length} tracings of real neurons. Its eyes are the optic lobes. The learning part copies the mushroom body: ${F.KC.toLocaleString('en-US')} memory cells, ${F.MBON.length} output cells, and measured connection strengths between them. The chess senses (like “this piece is in danger”) are our own addition, but it has no opinion about any of them until you teach it.</p>
     <p>Brain regions: JRC 2018 templates (Bogovic et al. 2020), <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, reduced to points. Neurons: Male CNS connectome (Berg et al. 2025), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified.</p></details>
     <div class="fly-row"><button class="btn small" data-fly="rename">Rename</button><button class="btn ghost small" data-fly="reset">Start over with a new brain</button></div>`;
 }
+function wardrobe() {
+  const w = q('.fly-wardrobe'), look = F.life.look || {};
+  if (mode !== 'act') { w.innerHTML = ''; return; }
+  w.innerHTML = `<h4>Wardrobe</h4><div class="fly-closet"><img class="fly-portrait" alt="${esc(F.life.name)} in its outfit" src="${portrait(look, 150, 110)}">
+    <div class="fly-looks">${LOOKS.map((it) => `<label><span>${it.name}</span><select data-look="${it.key}">${Object.entries(it.opts).map(([k, v]) => `<option value="${k}" ${(look[it.key] || 'none') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}
+    <label class="toggle-line"><input type="checkbox" data-look="capBack" ${look.capBack ? 'checked' : ''} ${look.cap && look.cap !== 'none' ? '' : 'disabled'}> Wear the cap backwards</label></div></div>`;
+}
+el.addEventListener('change', (e) => {
+  const s = e.target.closest('[data-look]'); if (!s) return;
+  F.setLook({ ...(F.life.look || {}), [s.dataset.look]: s.type === 'checkbox' ? s.checked : s.value }); wardrobe();
+});
 el.addEventListener('click', (e) => {
   const b = e.target.closest('[data-fly]'); if (!b || b.disabled) return;
   const a = b.dataset.fly;
@@ -216,7 +304,7 @@ function mount(slot, as, reply) {
   if (mode !== as) { mode = as; q('.fly-phase').textContent = ''; showVote(0); }
   onReply = reply || null; el.dataset.mode = as;
   if (el.parentNode !== slot) slot.appendChild(el);
-  refresh(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop); }
+  refresh(); wardrobe(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop); }
 }
-globalThis.TGFlyUI = { mount, refresh, el };
+globalThis.TGFlyUI = { mount, refresh, el, portrait, LOOKS };
 })();

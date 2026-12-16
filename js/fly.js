@@ -99,7 +99,19 @@ const SEES = { // sense -> how the fly would put it
   mate: 'checkmate', check: 'giving check', win: 'taking something for free', winbig: 'taking something big', even: 'a fair trade', lose: 'losing a pawn', losebig: 'giving a piece away',
   flee: 'saving a piece in danger', exposed: 'leaving a piece in danger', threat: 'scaring an enemy piece', develop: 'bringing out a new piece', castle: 'castling', kingwalk: 'walking the king around',
   center: 'the middle of the board', edge: 'the edge of the board', again: 'moving the same piece again', promote: 'becoming a bigger piece',
+  fork: 'a fork', pin: 'pinning a piece', skewer: 'a skewer', discover: 'a discovered attack', sac: 'a sacrifice', ep: 'en passant', fianchetto: 'a fianchetto',
+  passed: 'pushing a passed pawn', openfile: 'a rook on an open file', kingattack: 'attacking the king', queenout: 'bringing the queen out early',
 };
+const DIRS = { B: [[1, 1], [1, -1], [-1, 1], [-1, -1]], R: [[1, 0], [-1, 0], [0, 1], [0, -1]] }; DIRS.Q = [...DIRS.B, ...DIRS.R];
+const seenVal = (q) => VAL(q.type === 'K' ? 'K' : q.shown || q.type); // what an enemy piece looks like it's worth
+let before = { board: null, me: null, map: null }; // who attacked each enemy piece before the move (the same for every move it looks at)
+function attackedBefore(s, me) {
+  if (before.board !== s.board || before.me !== me) {
+    const map = new Map(); s.board.forEach((q, i) => { if (q && q.owner !== me && seenVal(q) >= 3) map.set(i, E.attackers(s.board, i, me)); });
+    before = { board: s.board, me, map };
+  }
+  return before.map;
+}
 function senseMove(s, m, me, seen) {
   const foe = E.other(me), p = s.board[m.from], b = afterBoard(s, m), out = [], tags = [];
   const add = (region, token, gain, tag) => { out.push([region, token, gain]); if (tag) tags.push(tag); };
@@ -135,13 +147,53 @@ function senseMove(s, m, me, seen) {
   if (worst >= 2) add('LOP', 'exposed', 2, 'exposed');
   if (!stays && !risk) for (let i = 0; i < 64; i++) { const q = b[i]; if (q && q.owner === foe && q.type !== 'K' && VAL(q.shown || q.type) >= 3 && E.attackers(b, i, me).includes(at)) { scare = 1; break; } }
   if (scare) add('LO', 'threat', 1.2, 'threat');
-  return { senses: out, tags };
+  // tactics and plans: what a coach would call them
+  const mover = b[at], f0 = E.fileOf(m.from), check = tags.includes('check'), plain = mover && !mover.kind && !stays;
+  let fork = 0, kingattack = 0, storm = 0;
+  if (plain) {
+    let hits = 0;
+    for (let i = 0; i < 64; i++) { const q = b[i]; if (!q || q.owner !== foe || seenVal(q) < 3) continue; if ((q.type === 'K' || seenVal(q) > VAL(mover.type) || !E.attackers(b, i, foe).length) && E.attackers(b, i, me).includes(at)) hits++; }
+    if (hits >= 2) { fork = 1; add('LO', 'fork', 2.4, 'fork'); }
+    if (DIRS[mover.type]) {
+      let pin = 0, skewer = 0;
+      for (const [df, dr] of DIRS[mover.type]) {
+        let x = E.fileOf(at) + df, y = E.rankOf(at) + dr, first = null;
+        while (x >= 0 && x < 8 && y >= 0 && y < 8) {
+          const q = b[E.sq(x, y)];
+          if (q) { if (q.owner !== foe) break; if (!first) first = q; else { const v1 = seenVal(first), v2 = seenVal(q); if (first.type !== 'K' && v2 > v1 && (v1 >= 3 || q.type === 'K')) pin = 1; else if (v1 > v2 && v2 >= 3) skewer = 1; break; } }
+          x += df; y += dr;
+        }
+      }
+      if (pin) add('LO', 'pin', 2, 'pin');
+      if (skewer) add('LO', 'skewer', 2, 'skewer');
+    }
+    if (k >= 0 && !check) {
+      const kf = E.fileOf(k), kr = E.rankOf(k);
+      for (let df = -1; df <= 1 && !kingattack; df++) for (let dr = -1; dr <= 1; dr++) { const x = kf + df, y = kr + dr; if ((df || dr) && x >= 0 && x < 8 && y >= 0 && y < 8 && E.attackers(b, E.sq(x, y), me).includes(at)) { kingattack = 1; break; } }
+      if (kingattack) add('LO', 'kingattack', 1.6, 'kingattack');
+      if (type === 'P' && step > 0 && Math.abs(f - kf) <= 1 && (me === E.W ? r : 7 - r) >= 3) storm = 1;
+    }
+  }
+  let disc = 0;
+  if (!m.castle && !stays) for (const [i, was] of attackedBefore(s, me)) { const q = b[i]; if (q && q.owner === foe && E.attackers(b, i, me).some((a) => a !== at && !was.includes(a))) { disc = 1; add('LO', 'discover', 2, 'discover'); break; } }
+  if (net <= -2 && (check || fork || disc)) add('LOP', 'sac', 2.2, 'sac');
+  if (m.ep) add('ME', 'ep', 2, 'ep');
+  if (type === 'B' && !p.kind && E.rankOf(m.from) === home && r === (me === E.W ? 1 : 6) && (f === 1 || f === 6)) add('ME', 'fianchetto', 2, 'fianchetto');
+  if (type === 'P' && step > 0) {
+    let free = true; const dir = me === E.W ? 1 : -1;
+    for (let x = Math.max(0, f - 1); x <= Math.min(7, f + 1) && free; x++) for (let y = r + dir; y >= 0 && y < 8; y += dir) { const q = b[E.sq(x, y)]; if (q && q.owner === foe && q.type === 'P') { free = false; break; } }
+    if (free) add('ME', 'passed', 1.8, 'passed');
+  }
+  if (type === 'R' && !p.kind && !m.castle && f !== f0 && !b.some((q, i) => q && q.owner === me && q.type === 'P' && E.fileOf(i) === f)) add('ME', 'openfile', 1.6, 'openfile');
+  if (type === 'Q' && !prey && s.ply < 12) add('ME', 'queenout', 1.6, 'queenout');
+  const feats = { capture: !!prey, safe: !risk, pawn: type === 'P', push: type === 'P' && step > 0, back: step < 0, storm, quiet: !prey && !check && !scare };
+  return { senses: out, tags, feats };
 }
 
 // ---------------------------------------------------------------- the fly's life
 const KEY = 'tg.fly', HOUR = 36e5;
 const b64 = (u8) => { let t = ''; for (let i = 0; i < u8.length; i += 4096) t += String.fromCharCode(...u8.subarray(i, i + 4096)); return btoa(t); };
-const newLife = () => ({ v: 1, name: 'The Fly', born: Date.now(), at: Date.now(), mood: 0.1, fear: 0, good: 0, bad: 0, recent: [], games: { win: 0, loss: 0, draw: 0 } });
+const newLife = () => ({ v: 1, name: 'The Fly', born: Date.now(), at: Date.now(), mood: 0.1, fear: 0, good: 0, bad: 0, recent: [], games: { win: 0, loss: 0, draw: 0 }, look: {} });
 let played = []; // every move it made this game, for when the result comes in
 let life = null, lastMove = null, lastAct = null, saveTimer = null;
 const listeners = new Set();
@@ -175,6 +227,96 @@ const lessons = () => life.good + life.bad;
 const stage = () => STAGES.filter(([n]) => lessons() >= n).pop()[1];
 const nextStage = () => STAGES.find(([n]) => lessons() < n) || null;
 
+// ---------------------------------------------------------------- the coach's game plan (Fly Coach mode)
+// It never changes the brain: it only tips the balance when the fly picks a move. Lists: the most played openings and the
+// strategies, playing styles and tactics that chess teaching sites list most often.
+const L = (t) => t.split(' ');
+const PLAN = {
+  opening: [
+    { id: 'none', name: 'No opening', desc: 'It makes up its own mind from the first move.' },
+    { id: 'sicilian', name: 'Sicilian Defence', desc: '1.e4 c5. The most popular answer to 1.e4: Black fights for the centre from the side.', w: L('e2e4 g1f3 d2d4 f3d4 b1c3 f1e2 e1g1'), b: L('c7c5 d7d6 c5d4 g8f6 a7a6 e7e5 f8e7 e8g8') },
+    { id: 'ruy', name: 'Ruy Lopez', desc: '1.e4 e5 2.Nf3 Nc6 3.Bb5. Nearly 500 years old and still a top choice: pressure on the knight that guards e5.', w: L('e2e4 g1f3 f1b5 e1g1 f1e1 c2c3 d2d4'), b: L('e7e5 b8c6 a7a6 g8f6 f8e7 b7b5 d7d6 e8g8') },
+    { id: 'italian', name: 'Italian Game', desc: '1.e4 e5 2.Nf3 Nc6 3.Bc4. The bishop aims straight at f7, the weakest square.', w: L('e2e4 g1f3 f1c4 c2c3 d2d3 e1g1 f1e1'), b: L('e7e5 b8c6 f8c5 g8f6 d7d6 e8g8 a7a6') },
+    { id: 'qgambit', name: "Queen's Gambit", desc: '1.d4 d5 2.c4. White offers a pawn to pull Black away from the centre.', w: L('d2d4 c2c4 b1c3 c1g5 e2e3 g1f3 f1d3'), b: L('d7d5 e7e6 g8f6 f8e7 e8g8 b8d7 c7c6') },
+    { id: 'french', name: 'French Defence', desc: '1.e4 e6 2.d4 d5. A solid wall of pawns, then a counter-attack on the centre.', w: L('e2e4 d2d4 b1c3 e4e5 g1f3 f1d3'), b: L('e7e6 d7d5 g8f6 c7c5 b8c6 d8b6') },
+    { id: 'caro', name: 'Caro-Kann Defence', desc: '1.e4 c6 2.d4 d5. Very safe: Black gets the light bishop out before locking the pawns.', w: L('e2e4 d2d4 b1c3 c3e4 g1f3 f1d3'), b: L('c7c6 d7d5 d5e4 c8f5 e7e6 b8d7 g8f6') },
+    { id: 'kid', name: "King's Indian Defence", desc: '1.d4 Nf6 2.c4 g6. Black lets White build a big centre, then attacks it and the king.', w: L('d2d4 c2c4 b1c3 e2e4 g1f3 f1e2 e1g1'), b: L('g8f6 g7g6 f8g7 d7d6 e8g8 e7e5 b8c6') },
+    { id: 'english', name: 'English Opening', desc: '1.c4. A quiet side pawn first, then the bishop on g2 watches the long diagonal.', w: L('c2c4 b1c3 g2g3 f1g2 g1f3 e1g1 d2d3'), b: L('e7e5 g8f6 b8c6 d7d5 f8b4 e8g8') },
+    { id: 'london', name: 'London System', desc: '1.d4 and Bf4. The same easy set-up almost every game: d4, Bf4, e3, Nf3, c3, Bd3.', w: L('d2d4 c1f4 e2e3 g1f3 c2c3 f1d3 b1d2 e1g1'), b: L('d7d5 g8f6 c8f5 e7e6 c7c5 b8c6 f8d6 e8g8') },
+    { id: 'scandi', name: 'Scandinavian Defence', desc: '1.e4 d5. Black hits the e4 pawn straight away and brings the queen out to take back.', w: L('e2e4 e4d5 b1c3 d2d4 g1f3 f1c4'), b: L('d7d5 d8d5 d5a5 g8f6 c8f5 c7c6 e7e6') },
+  ],
+  strategy: [
+    { id: 'none', name: 'No strategy', desc: 'It follows its own feelings.' },
+    { id: 'center', name: 'Control the centre', desc: 'Pieces and pawns on the middle squares.', want: { center: 1.2, develop: 0.4, edge: -0.5 } },
+    { id: 'develop', name: 'Develop fast', desc: 'Knights and bishops out before anything else.', want: { develop: 1.4, castle: 0.6, again: -0.6, queenout: -0.7 } },
+    { id: 'safety', name: 'King safety first', desc: 'Castle early and keep the king at home.', want: { castle: 2, kingwalk: -1.4, exposed: -0.5 } },
+    { id: 'kinghunt', name: 'Attack the king', desc: 'Every piece heads for the enemy king.', want: { kingattack: 1.2, check: 0.8, storm: 0.6, mate: 3 } },
+    { id: 'material', name: 'Win material', desc: 'Take whatever it can, keep what it has.', want: { win: 1.4, winbig: 0.6, lose: -1, capture: 0.3 } },
+    { id: 'trade', name: 'Trade when ahead', desc: 'Swap pieces off when it has more, keep them when it has less.', want: { tradeAhead: 1.4, tradeBehind: -0.8 } },
+    { id: 'storm', name: 'Pawn storm', desc: 'March the pawns at the enemy king.', want: { storm: 1.5, push: 0.4 } },
+    { id: 'files', name: 'Rooks on open files', desc: 'Get the rooks onto files with no pawns in the way.', want: { openfile: 1.5, castle: 0.5 } },
+    { id: 'protect', name: 'Keep everything protected', desc: 'Never leave a piece hanging.', want: { exposed: -1.2, lose: -1.4, losebig: -0.8, flee: 1, safe: 0.4 } },
+    { id: 'promote', name: 'Promote a pawn', desc: 'Push passed pawns until they become queens.', want: { passed: 1.4, promote: 2.5, push: 0.3 } },
+  ],
+  style: [
+    { id: 'none', name: 'Its own style', desc: 'Exactly what you taught it, nothing added.' },
+    { id: 'aggressive', name: 'Aggressive', desc: 'Always going forward with threats and checks.', want: { threat: 0.8, check: 0.6, kingattack: 0.6, capture: 0.4, back: -0.6 } },
+    { id: 'tactical', name: 'Tactical', desc: 'Looks for forks, pins, skewers and discovered attacks.', want: { fork: 1.3, pin: 1, skewer: 1, discover: 1, check: 0.3 } },
+    { id: 'positional', name: 'Positional', desc: 'Slow and clever: good squares, open files, no weaknesses.', want: { center: 0.6, develop: 0.6, openfile: 0.6, edge: -0.4, lose: -0.6 }, sharp: 1.15 },
+    { id: 'defensive', name: 'Defensive', desc: 'Soaks up pressure and waits for a mistake.', want: { flee: 0.8, safe: 0.5, exposed: -0.9, lose: -0.9, kingwalk: -0.5, back: 0.2 } },
+    { id: 'universal', name: 'All-rounder', desc: 'A bit of everything, like most strong players.', want: { win: 0.3, develop: 0.3, center: 0.3, threat: 0.3, exposed: -0.3 } },
+    { id: 'romantic', name: 'Gambiteer', desc: 'Gives away pawns and pieces for a wild attack.', want: { sac: 1.4, check: 0.5, kingattack: 0.5, push: 0.2 } },
+    { id: 'counter', name: 'Counter-puncher', desc: 'Lets you come, then hits back hard.', want: { win: 0.7, even: 0.3, threat: 0.4, flee: 0.4, push: -0.2 } },
+    { id: 'grinder', name: 'Endgame grinder', desc: 'Trades down and wins slowly with pawns.', want: { tradeAhead: 0.8, even: 0.4, passed: 0.9, promote: 1.5 } },
+    { id: 'cautious', name: 'Cautious', desc: 'Safety above everything; quiet moves only.', want: { safe: 0.7, quiet: 0.3, exposed: -1.2, lose: -1.2 }, sharp: 1.2 },
+    { id: 'chaos', name: 'Chaos gremlin', desc: 'Unpredictable. Even it doesn’t know what it will do.', want: { edge: 0.3, queenout: 0.5, kingwalk: 0.3 }, sharp: 0.45 },
+  ],
+  fav: [
+    { id: 'none', name: 'No favourite', desc: 'It has no favourite move.' },
+    { id: 'fork', name: 'The fork', desc: 'One piece attacks two at once.' },
+    { id: 'pin', name: 'The pin', desc: 'A piece can’t move without exposing a bigger one behind it.' },
+    { id: 'skewer', name: 'The skewer', desc: 'A big piece is attacked and the one behind it falls.' },
+    { id: 'discover', name: 'The discovered attack', desc: 'One piece moves out of the way and another one strikes.' },
+    { id: 'check', name: 'Check!', desc: 'It loves putting your king in check.' },
+    { id: 'castle', name: 'Castling', desc: 'Tucking the king away behind the rook.' },
+    { id: 'sac', name: 'The sacrifice', desc: 'Giving something away for an attack.' },
+    { id: 'promote', name: 'Promotion', desc: 'Turning a pawn into a queen.' },
+    { id: 'ep', name: 'En passant', desc: 'The sneaky pawn capture.' },
+    { id: 'fianchetto', name: 'The fianchetto', desc: 'A bishop on the long diagonal, at b2, g2, b7 or g7.' },
+  ],
+};
+const ORDERS = [
+  { id: 'attack', name: 'Attack!', say: 'Attacking!', want: { threat: 1, check: 1, kingattack: 1, capture: 0.6, fork: 1 } },
+  { id: 'defend', name: 'Defend!', say: 'Shields up!', want: { flee: 1.5, safe: 0.5, exposed: -1.5, lose: -1.5 } },
+  { id: 'king', name: 'Go for the king!', say: 'King hunt!', want: { check: 1.2, kingattack: 1, mate: 4, storm: 0.6 } },
+  { id: 'grab', name: 'Take something!', say: 'Grabbing it!', want: { capture: 1, win: 1, winbig: 0.6, lose: -0.6 } },
+  { id: 'trade', name: 'Trade pieces!', say: 'Let’s swap!', want: { even: 1.5, capture: 0.4 } },
+  { id: 'pawns', name: 'Push pawns!', say: 'Pawns forward!', want: { push: 1, passed: 0.6, promote: 2 } },
+  { id: 'castle', name: 'Castle!', say: 'Hiding the king!', want: { castle: 2 } },
+  { id: 'develop', name: 'Develop!', say: 'Bringing them out!', want: { develop: 1.5, fianchetto: 0.5, castle: 0.5 } },
+];
+const planItem = (cat, id) => PLAN[cat].find((x) => x.id === id) || PLAN[cat][0];
+const sq2 = (t) => E.sq(t.charCodeAt(0) - 97, +t[1] - 1);
+const score = (want, cats) => { let v = 0; for (const k in want) if (cats[k]) v += want[k]; return v; };
+/** How much the coach's plan and order tip this move, on top of the fly's own feeling (-1..1). */
+function coachBonus(list, s, me, coach) {
+  const plan = coach.plan || {}, op = planItem('opening', plan.opening), st = planItem('strategy', plan.strategy), sy = planItem('style', plan.style), fav = planItem('fav', plan.fav);
+  const order = coach.order ? (typeof coach.order === 'object' ? coach.order : ORDERS.find((o) => o.id === coach.order)) : null;
+  let mat = 0; s.board.forEach((p) => { if (p && p.type !== 'K') mat += (p.owner === me ? 1 : -1) * VAL(p.type); });
+  const book = new Map();
+  if (op[me] && s.ply < 24) { let first = true; for (const t of op[me]) { const from = sq2(t), p = s.board[from]; if (!p || p.owner !== me) continue; const k = from * 64 + sq2(t.slice(2)); if (list.some((x) => x.m.from * 64 + x.m.to === k)) { book.set(k, first ? 0.6 : 0.15); first = false; } } }
+  let best = 0;
+  for (const x of list) {
+    const cats = { ...x.feats }; for (const t of x.tags) cats[t] = 1;
+    if (cats.even) { cats.tradeAhead = mat >= 2 ? 1 : 0; cats.tradeBehind = mat <= -2 ? 1 : 0; }
+    let b = 0.1 * (score(st.want || {}, cats) + score(sy.want || {}, cats)) + (fav.id !== 'none' && cats[fav.id] ? 0.25 : 0) + (book.get(x.m.from * 64 + x.m.to) || 0);
+    x.ord = order ? (order.piece != null ? (x.m.from === order.piece ? 1 : 0) : score(order.want, cats)) : 0;
+    if (x.ord > 0) b += order.piece != null ? 3 : 0.7 + 0.15 * x.ord;
+    best = Math.max(best, x.ord); x.bonus = b;
+  }
+  return { order, obeyed: best > 0, sharp: sy.sharp || 1 };
+}
+
 // ---------------------------------------------------------------- thinking and choosing
 function setup(s, c) { Bot.setup(s, c); }
 function acceptsDraw(s) { return Bot.acceptsDraw(s); }
@@ -184,7 +326,7 @@ function softPick(list, sharp) {
   let r = Math.random() * sum; for (let i = 0; i < list.length; i++) { r -= p[i]; if (r <= 0) return list[i]; } return list[list.length - 1];
 }
 /** Its next action. Every legal move is looked at, each one lights up its own set of memory cells, and they vote. */
-function chooseAction(s) {
+function chooseAction(s, coach) {
   if (!life) load();
   tick();
   const me = s.turn, list = [];
@@ -199,19 +341,21 @@ function chooseAction(s) {
   s.board.forEach((p, i) => {
     if (!p || p.owner !== me) return;
     for (const m of E.legalMoves(s, i)) for (const promo of m.promo ? E.promoOptions(s, me) : [undefined]) {
-      const mv = { ...m, promo }, { senses, tags } = senseMove(s, mv, me, seenBy), x = feel(senses);
-      list.push({ m: mv, tags, kcs: x.kcs, force: x.force, raw: x.value, value: x.value * x.force, id: p.id, type: p.type });
+      const mv = { ...m, promo }, { senses, tags, feats } = senseMove(s, mv, me, seenBy), x = feel(senses);
+      list.push({ m: mv, tags, feats, kcs: x.kcs, force: x.force, raw: x.value, value: x.value * x.force, id: p.id, type: p.type });
     }
   });
   if (!list.length) return Bot.chooseAction(s);
   // A frightened fly is less careful; a taught one trusts its feelings more.
-  const sharp = (16 + Math.min(34, lessons() / 4)) * (1 - 0.35 * life.fear);
-  const pick = softPick(list, sharp);
+  let sharp = (16 + Math.min(34, lessons() / 4)) * (1 - 0.35 * life.fear), told = null;
+  if (coach) { told = coachBonus(list, s, me, coach); sharp *= told.sharp; for (const x of list) x.pickBy = x.value + x.bonus; }
+  const chosen = softPick(coach ? list.map((x) => ({ ...x, value: x.pickBy })) : list, sharp), pick = list.find((x) => x.m === chosen.m);
   seenBy.lastId = pick.id;
   const top = []; // the moves it was torn between, one line each
   for (const x of [pick, ...list.slice().sort((a, b) => b.value - a.value)]) { if (top.length < 3 && !top.some((y) => y.m.from === x.m.from && y.m.to === x.m.to)) top.push(x); }
-  const label = (x) => ({ text: `${x.type === 'P' ? '' : x.type}${E.sqName(x.m.to)}`, value: clamp(x.value, -1, 1), tags: x.tags });
-  lastMove = { kcs: pick.kcs, value: pick.raw, force: pick.force, tags: pick.tags, taught: 0, what: label(pick).text, options: top.map(label), looked: list.length, ply: s.ply };
+  const label = (x) => ({ text: x.m.castle ? (x.m.castle === 'K' ? 'O-O' : 'O-O-O') : `${x.type === 'P' ? '' : x.type}${E.sqName(x.m.to)}`, value: clamp(x.value, -1, 1), tags: x.tags });
+  lastMove = { kcs: pick.kcs, value: pick.raw, force: pick.force, tags: pick.tags, taught: 0, what: label(pick).text, options: top.map(label), looked: list.length, ply: s.ply,
+    order: told && told.order ? { name: told.order.name || 'that piece', say: told.order.say, ok: told.obeyed, followed: pick.ord > 0 } : null };
   played.push(lastMove); tell('think', lastMove); saveSoon();
   const m = pick.m;
   return { type: 'move', move: { from: m.from, to: m.to, promo: m.promo, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
@@ -240,8 +384,13 @@ const IDEAS = [
   ['Taking a free piece', [['LO', 'prey N', 1.2], ['LO', 'win', 3], ['LO', 'win big', 2]]], ['Giving a piece away', [['LOP', 'lose', 3], ['LOP', 'lose big', 2.4]]],
   ['Saving a piece in danger', [['LOP', 'flee', 2.4]]], ['Leaving a piece in danger', [['LOP', 'exposed', 2]]], ['Bringing out new pieces', [['ME', 'develop', 2]]],
   ['Castling', [['ME', 'castle', 3.5]]], ['Walking the king around', [['ME', 'kingwalk', 2.2]]], ['Giving check', [['LO', 'check', 1.4]]],
+  ['Forks', [['LO', 'fork', 2.4]], 'Tactics'], ['Pins', [['LO', 'pin', 2]], 'Tactics'], ['Skewers', [['LO', 'skewer', 2]], 'Tactics'], ['Discovered attacks', [['LO', 'discover', 2]], 'Tactics'],
+  ['Sacrifices', [['LOP', 'lose', 3], ['LOP', 'sac', 2.2], ['LO', 'check', 1.4]], 'Tactics'], ['Scaring enemy pieces', [['LO', 'threat', 1.2]], 'Tactics'], ['Checkmate', [['LO', 'check', 1.4], ['LO', 'mate', 6]], 'Tactics'],
+  ['Taking the centre', [['ME', 'center', 1.2]], 'Plans'], ['Fair trades', [['LO', 'prey N', 1.2], ['LO', 'even', 1.6]], 'Plans'], ['Attacking the king', [['LO', 'kingattack', 1.6]], 'Plans'],
+  ['Pushing a passed pawn', [['ME', 'piece P', 1], ['ME', 'passed', 1.8]], 'Plans'], ['Promoting a pawn', [['LO', 'promote', 2.5], ['LO', 'become Q', 1.5]], 'Plans'], ['Rooks on open files', [['ME', 'piece R', 1], ['ME', 'openfile', 1.6]], 'Plans'],
+  ['Fianchetto', [['ME', 'piece B', 1], ['ME', 'fianchetto', 2]], 'Plans'], ['En passant', [['ME', 'piece P', 1], ['ME', 'ep', 2]], 'Plans'], ['Bringing the queen out early', [['ME', 'piece Q', 1], ['ME', 'queenout', 1.6]], 'Plans'],
 ];
-const beliefs = () => IDEAS.map(([name, senses]) => ({ name, value: ['P', 'N', 'B', 'Q'].reduce((a, t) => a + feel([['ME', 'piece ' + t, 1], ['ME', 'middle ring', 0.5], ['ME', 'mid', 0.5], ['ME', 'forward', 0.5], ...senses]).felt, 0) / 4 }));
+const beliefs = () => IDEAS.map(([name, senses, group = 'Basics']) => ({ name, group, value: ['P', 'N', 'B', 'Q'].reduce((a, t) => a + feel([['ME', 'piece ' + t, 1], ['ME', 'middle ring', 0.5], ['ME', 'mid', 0.5], ['ME', 'forward', 0.5], ...senses]).felt, 0) / 4 }));
 
 // ---------------------------------------------------------------- living: what it does when it isn't playing
 const ACTS = {
@@ -284,6 +433,9 @@ load();
 globalThis.TGFly = {
   get NAME() { return life.name; }, setup, chooseAction, acceptsDraw, teach, nextAct, beliefs, result, reset, tick, feeling, stage, nextStage, lessons, votes, valueOf, save, SEES, MBON, KC, ACTIVE, kcType,
   get life() { return life; }, get lastMove() { return lastMove; }, get lastAct() { return lastAct; },
+  PLAN, ORDERS, planItem,
+  setLook(look) { life.look = { ...look }; save(); tell('look'); },
+  card() { return { name: life.name, look: life.look || {}, lessons: lessons() }; },
   rename(n) { life.name = String(n).trim().slice(0, 16) || 'The Fly'; save(); tell('name'); },
   newGame() { lastMove = null; played = []; seenBy.lastId = null; }, on(f) { listeners.add(f); return () => listeners.delete(f); },
   _internal: { kenyon, senseMove, dopamine, load },

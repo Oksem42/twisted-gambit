@@ -15,6 +15,7 @@ Chess with secrets. Pick a game mode, then play a friend on the same device (pas
 | **Shapeshifter** | Secretly pick one of your pieces. Each time it captures, it becomes the piece it captured, but keeps its old look until it moves in a way that look couldn't, or gives check. |
 | **Gambler's Gambit** | Every capture spins a wheel, with odds based on piece value. The winner takes the other piece, and only the king always wins. Earn coins and spend your turn buying new pieces in the shop. If a lost spin exposes your king, you move again. |
 | **Historical Chess** | Each player is offered 3 different historical armies (Roman Legion, Mongol Horde, Samurai Japan, Vikings, Ottomans and more, plus factions like the Golden Age Pirates, led by Davey Jones with his hidden heart, and the Gladiators) and picks one. Each army's special units move in their own way: cannons fire over pieces, longbows and bombards shoot without moving, chariots jump, raiders hop twice. A promoting pawn can become one of its army's special pieces. |
+| **Fly Coach** | Your fly plays and you coach it. Before the game, secretly pick its opening, strategy, playstyle and favourite move (10 of each). During the game it moves by itself after a few seconds; shout orders (*Attack!*, *Defend!*, *Castle!*…), tap one of your pieces to make it move that one, and reward or zap its moves. Against Bot v1 or Jules, or another coach's fly online. Online games count on the **fly leaderboard**. |
 | **"Regular chess"** | chess but normal |
 
 ## Base rules
@@ -40,7 +41,7 @@ No install, no build step: **double-click `index.html`** and it opens in your br
 - **Play Bot:** play a computer opponent in any mode (you get White or Black at random):
   - **Bot v1**, a friendly sparring partner.
   - **Jules**, a real chess engine: alpha-beta search with iterative deepening, quiescence search, a transposition table and move-ordering heuristics, thinking up to about 2.5 seconds a move. It plays every mode deliberately (mines on your knights' squares, your queen as its traitor, a pawn shapeshifter, searched traitor moves and swaps, prophecies from its own analysis, steering toward its hidden objective). It plays fair: it only knows what Black can see.
-  - **The Fly**, a small living creature with a fruit fly's learning circuit. It starts with no opinion about any move and learns from you and from its results: after each move, reward it with sugar or zap it, and a win or loss gently does the same to the moves that led there. Its brain copies the mushroom body (2,000 Kenyon cells, about 5% active at once, 14 output neurons, dopamine that weakens the links it just used), with connection strengths and the 3D brain shape taken from [Virtual Fly Brain](https://virtualflybrain.org). It also lives between games in *My Fly*: it has moods and habits, and you can teach it those too. Its brain is saved in the browser, and games against it have no clock. Code: `js/fly.js` (brain and life), `js/fly-ui.js` (what you see), `js/fly-data.js` (brain data).
+  - **The Fly**, a small living creature with a fruit fly's learning circuit. It starts with no opinion about any move and learns from you and from its results: after each move, reward it with sugar or zap it, and a win or loss gently does the same to the moves that led there. Its brain copies the mushroom body (2,000 Kenyon cells, about 5% active at once, 14 output neurons, dopamine that weakens the links it just used), with connection strengths and the 3D brain shape taken from [Virtual Fly Brain](https://virtualflybrain.org). It notices 24 kinds of move, from taking a free piece to forks, pins, skewers, discovered attacks, sacrifices, passed pawns, rooks on open files and en passant, and *My Fly* shows what it thinks of each. It also lives there between games: it has moods and habits you can teach too, and a wardrobe (high-top sneakers on all six feet, sunglasses, a baseball cap, a chain and a bow tie). Its brain is saved in the browser, and games against it have no clock. Code: `js/fly.js` (brain and life), `js/fly-ui.js` (what you see), `js/fly-data.js` (brain data).
   - *Fly brain credits:* region shapes adapted from the JRC 2018 templates (Bogovic et al. 2020), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial use only; neuron tracings simplified from the Male CNS connectome (Berg et al. 2025), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Play Online:** click *Play Online → Create Game*, then *Copy invite link* and send it to a friend.
   Clicking the link joins your game instantly (or they can type the 5-letter code under *Join a game*). Colours are picked at random.
@@ -62,6 +63,7 @@ One-time setup in the Supabase project (the same one used for online play):
 2. **Authentication → Sign In / Providers → Email**: turn **off** "Confirm email", then **Save**. Accounts use made-up addresses like `name@players.gerasimos-gambit.com`, which are never emailed.
 
 3. **Friends and achievements:** also run all of `supabase-social.sql` the same way (after `supabase-accounts.sql`).
+4. **Fly leaderboard:** run `supabase-flies.sql` (after `supabase-accounts.sql`). It stores each player's fly (name, outfit, lesson count and rating, never the brain) and rates online Fly Coach games the same way as player games: both coaches must report the same result, +50 / −50.
 
 **Friends:** add people by username (the sidebar's *Friends*). Friends see who's online, their rating and your head-to-head record, and can invite each other to a game with one click; the invite pops up on the friend's screen within about 20 seconds.
 
@@ -84,7 +86,9 @@ style.css         chess.com-inspired dark theme: sidebar, green board, tabbed si
 js/engine.js      rules: move generation, game modes, win conditions
 js/pieces.js      original SVG piece set
 js/icons.js       original line icons
-js/ui.js          board, input, secret setup, pass-and-play and online play
+js/ui.js          board, input, secret setup, pass-and-play and online play, Fly Coach
+js/fly.js         the Fly's brain, life, and the coach's game plans and orders
+js/fly-ui.js      the Fly on screen: terrarium, 3D brain, wardrobe
 tests/            engine tests
 ```
 

@@ -630,7 +630,8 @@ a { color: inherit; }
 .mt-ic .gi { width: 22px; height: 22px; }
 .mt-name { font-weight: 800; font-size: 15px; }
 .mt-tag { color: var(--muted); font-size: 13px; }
-.home-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.home-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
+@media (max-width: 1100px) { .home-row { grid-template-columns: 1fr 1fr; } }
 .home-row .card { margin: 0; }
 .home-row .card h3 .gi { width: 20px; height: 20px; }
 .leader ol { list-style: none; margin: 4px 0 0; padding: 0; }
@@ -943,5 +944,34 @@ a { color: inherit; }
 .fly-about p { font-size: 13px; }
 .fly-about a { color: var(--green-hi); }
 #fly-play { margin-top: 10px; }
+.fly-group { margin: 12px 0 2px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.fly-wardrobe h4 { margin: 18px 0 8px; }
+.fly-closet { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; align-items: start; }
+.fly-portrait { width: 150px; height: 110px; border-radius: 8px; background: radial-gradient(circle at 50% 60%, #8a7049, #5d4a30); }
+.fly-looks { display: grid; gap: 8px; }
+.fly-looks label { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); }
+.fly-looks label.toggle-line { display: flex; }
+.fly-looks select { min-width: 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-row); color: var(--text); font: inherit; }
+@media (max-width: 520px) { .fly-closet { grid-template-columns: 1fr; } .fly-portrait { justify-self: center; } .fly-looks label { grid-template-columns: 110px minmax(0, 1fr); } }
 @media (max-width: 520px) { .fly-belief { grid-template-columns: 140px 1fr; } }
 @media (max-width: 520px) { .sidebar .logo-text { display: none; } .side-nav { flex: 1; justify-content: space-between; margin: 0 4px 0 0; } .side-nav .side-item { width: auto; flex: 1 1 0; min-width: 0; } }
+
+/* Fly Coach */
+.fly-lb li { grid-template-columns: 22px 46px minmax(0, 1fr) auto 46px; }
+.fly-lb .who small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.fly-mini { width: 46px; height: 40px; border-radius: 6px; background: #6b5638; }
+.fly-modal .fly-lb { margin: 14px 0 0; }
+.fly-go { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.fly-go #fly-play { margin-top: 0; }
+.plan-form { display: grid; gap: 10px; margin: 10px 0; }
+.plan-field { display: grid; gap: 4px; font-size: 13px; }
+.plan-field span { font-weight: 700; color: var(--text); }
+.plan-field select { padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-row); color: var(--text); font: inherit; }
+.plan-field small { color: var(--muted); line-height: 1.35; }
+.coach-orders { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+.coach-orders .btn.on { background: var(--gold); color: #1b1b1b; }
+.coach-card .btn.primary { width: 100%; }
+.coach-timer { height: 8px; border-radius: 4px; background: #ffffff14; overflow: hidden; margin: 6px 0 8px; }
+.coach-timer i { display: block; height: 100%; background: var(--green-hi, #81b64c); transform-origin: left; animation: coach-bar linear forwards; }
+@keyframes coach-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 520px) { .fly-go { grid-template-columns: 1fr; } }

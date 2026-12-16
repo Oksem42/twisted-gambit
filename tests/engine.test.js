@@ -712,6 +712,25 @@ if (globalThis.TGFly) {
     eq(play('draw').change, 0); eq(play('loss', 1).change, 0, 'your verdict stands');
     eq(F.result('win'), null, 'a result only counts once');
   });
+  test('the Fly sees forks, pins, skewers and passed pawns', () => {
+    const tagsOf = (pos, from, to, me = 'w') => { const m = E.legalMoves(pos, S(from)).find((x) => x.to === S(to)); return F._internal.senseMove(pos, m, me, {}).tags; };
+    ok(tagsOf(position({ e1: 'wK', b5: 'wN', e8: 'bK', a8: 'bR' }), 'b5', 'c7').includes('fork'), 'knight fork');
+    ok(tagsOf(position({ e1: 'wK', f1: 'wB', c6: 'bN', e8: 'bK' }), 'f1', 'b5').includes('pin'), 'pin');
+    ok(tagsOf(position({ h1: 'wK', a1: 'wR', e5: 'bK', e8: 'bQ' }), 'a1', 'e1').includes('skewer'), 'skewer');
+    ok(tagsOf(position({ e1: 'wK', e5: 'wP', h8: 'bK', a7: 'bP' }), 'e5', 'e6').includes('passed'), 'passed pawn');
+    ok(!tagsOf(position({ e1: 'wK', e5: 'wP', h8: 'bK', d7: 'bP' }), 'e5', 'e6').includes('passed'), 'not passed');
+    eq(F.beliefs().length, 24);
+  });
+  test('Fly Coach: the fly follows orders, a pointed-at piece and its opening', () => {
+    F.reset();
+    const s = E.newGame({});
+    F.chooseAction(s, { plan: {}, order: 'develop' }); ok(F.lastMove.order.followed && F.lastMove.tags.includes('develop'), 'develops when told');
+    F.chooseAction(s, { plan: {}, order: 'castle' }); eq(F.lastMove.order.ok, false, 'can’t castle on move 1');
+    const a = F.chooseAction(s, { plan: {}, order: { piece: S('b1'), name: 'that knight' } }); eq(a.move.from, S('b1'));
+    let d4 = 0; for (let i = 0; i < 10; i++) if (F.chooseAction(s, { plan: { opening: 'london' } }).move.to === S('d4')) d4++;
+    ok(d4 >= 8, `London starts with d4 (${d4}/10)`);
+    eq(F.planItem('style', 'nope').id, 'none'); eq(F.PLAN.opening.length, 11); eq(F.PLAN.fav.length, 11);
+  });
   if (mine == null) localStorage.removeItem('tg.fly'); else localStorage.setItem('tg.fly', mine);
   F._internal.load();
 }
