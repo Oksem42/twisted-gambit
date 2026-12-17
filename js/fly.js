@@ -100,7 +100,7 @@ const SEES = { // sense -> how the fly would put it
   flee: 'saving a piece in danger', exposed: 'leaving a piece in danger', threat: 'scaring an enemy piece', develop: 'bringing out a new piece', castle: 'castling', kingwalk: 'walking the king around',
   center: 'the middle of the board', edge: 'the edge of the board', again: 'moving the same piece again', promote: 'becoming a bigger piece',
   fork: 'a fork', pin: 'pinning a piece', skewer: 'a skewer', discover: 'a discovered attack', sac: 'a sacrifice', ep: 'en passant', fianchetto: 'a fianchetto',
-  passed: 'pushing a passed pawn', openfile: 'a rook on an open file', kingattack: 'attacking the king', queenout: 'bringing the queen out early',
+  allowmate: 'letting them checkmate me', passed: 'pushing a passed pawn', openfile: 'a rook on an open file', kingattack: 'attacking the king', queenout: 'bringing the queen out early',
 };
 const DIRS = { B: [[1, 1], [1, -1], [-1, 1], [-1, -1]], R: [[1, 0], [-1, 0], [0, 1], [0, -1]] }; DIRS.Q = [...DIRS.B, ...DIRS.R];
 const seenVal = (q) => VAL(q.type === 'K' ? 'K' : q.shown || q.type); // what an enemy piece looks like it's worth
@@ -112,6 +112,24 @@ function attackedBefore(s, me) {
   }
   return before.map;
 }
+const snap = (s) => structuredClone({ ...s, snaps: [], history: s.history.slice(-2) });
+/** After this move, can the other side checkmate straight away? (Only checks can mate, so only those are tried.) */
+function opensMate(s, m, me) {
+  let t; try { t = snap(s); E.makeMove(t, { ...m, promo: m.promo || undefined }); } catch { return false; }
+  if (t.result || t.turn === me) return false; // the game ended, or it's a bonus move
+  const foe = t.turn;
+  for (let i = 0; i < 64; i++) {
+    const p = t.board[i]; if (!p || p.owner !== foe) continue;
+    for (const r of E.legalMoves(t, i)) {
+      const r1 = { ...r, promo: r.promo ? 'Q' : undefined };
+      let b; try { b = afterBoard(t, r1); } catch { continue; }
+      if (!E.inCheck(b, me)) continue;
+      try { const u = snap(t); E.makeMove(u, r1); if (u.result && u.result.winner === foe) return true; } catch { /* can't tell */ }
+    }
+  }
+  return false;
+}
+const PIECE_NAME = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' };
 function senseMove(s, m, me, seen) {
   const foe = E.other(me), p = s.board[m.from], b = afterBoard(s, m), out = [], tags = [];
   const add = (region, token, gain, tag) => { out.push([region, token, gain]); if (tag) tags.push(tag); };
@@ -142,9 +160,11 @@ function senseMove(s, m, me, seen) {
   // lobula plate: looming danger
   if (net <= -1) { add('LOP', 'lose', 3, net <= -2 ? 'losebig' : 'lose'); if (net <= -2) add('LOP', 'lose big', 2.4); } else if (!risk) add('LOP', 'safe', 0.8);
   if (!stays && !risk && atRisk(s.board, m.from) >= 1) add('LOP', 'flee', 2.4, 'flee');
-  let worst = 0, scare = 0;
-  for (let i = 0; i < 64; i++) { const q = b[i]; if (!q || i === at) continue; if (q.owner === me) worst = Math.max(worst, atRisk(b, i)); }
+  let worst = 0, worstAt = -1, scare = 0;
+  for (let i = 0; i < 64; i++) { const q = b[i]; if (!q || i === at || q.owner !== me) continue; const v = atRisk(b, i); if (v > worst) { worst = v; worstAt = i; } }
   if (worst >= 2) add('LOP', 'exposed', 2, 'exposed');
+  const opens = !tags.includes('mate') && !s.twists.mines && opensMate(s, m, me);
+  if (opens) add('LOP', 'allowmate', 4, 'allowmate');
   if (!stays && !risk) for (let i = 0; i < 64; i++) { const q = b[i]; if (q && q.owner === foe && q.type !== 'K' && VAL(q.shown || q.type) >= 3 && E.attackers(b, i, me).includes(at)) { scare = 1; break; } }
   if (scare) add('LO', 'threat', 1.2, 'threat');
   // tactics and plans: what a coach would call them
@@ -186,7 +206,11 @@ function senseMove(s, m, me, seen) {
   }
   if (type === 'R' && !p.kind && !m.castle && f !== f0 && !b.some((q, i) => q && q.owner === me && q.type === 'P' && E.fileOf(i) === f)) add('ME', 'openfile', 1.6, 'openfile');
   if (type === 'Q' && !prey && s.ply < 12) add('ME', 'queenout', 1.6, 'queenout');
-  const feats = { capture: !!prey, safe: !risk, pawn: type === 'P', push: type === 'P' && step > 0, back: step < 0, storm, quiet: !prey && !check && !scare };
+  // harm: what this move really costs (material it leaves to be taken, minus what it wins). Letting them mate costs everything.
+  const harm = tags.includes('mate') ? -99 : opens ? 40 : Math.max(risk, worst) - gain - (m.promo ? VAL(b[m.to].type) - 1 : 0);
+  const hung = opens ? null : worst > risk ? b[worstAt] : risk ? mover : null;
+  const feats = { capture: !!prey, safe: !risk, pawn: type === 'P', push: type === 'P' && step > 0, back: step < 0, storm, quiet: !prey && !check && !scare,
+    harm, hung: hung ? PIECE_NAME[hung.type] || 'piece' : null, opens };
   return { senses: out, tags, feats };
 }
 
@@ -356,9 +380,33 @@ function chooseAction(s, coach) {
   const label = (x) => ({ text: x.m.castle ? (x.m.castle === 'K' ? 'O-O' : 'O-O-O') : `${x.type === 'P' ? '' : x.type}${E.sqName(x.m.to)}`, value: clamp(x.value, -1, 1), tags: x.tags });
   lastMove = { kcs: pick.kcs, value: pick.raw, force: pick.force, tags: pick.tags, taught: 0, what: label(pick).text, options: top.map(label), looked: list.length, ply: s.ply,
     order: told && told.order ? { name: told.order.name || 'that piece', say: told.order.say, ok: told.obeyed, followed: pick.ord > 0 } : null };
-  played.push(lastMove); tell('think', lastMove); saveSoon();
+  lastMove.blunder = blunderOf(pick, list);
+  played.push(lastMove); tell('think', lastMove);
+  if (lastMove.blunder && CARE.zap && !(pick.ord > 0)) zapBlunder(lastMove); // following the coach's order isn't its own mistake
+  saveSoon();
   const m = pick.m;
   return { type: 'move', move: { from: m.from, to: m.to, promo: m.promo, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
+}
+
+// ---------------------------------------------------------------- blunders: punished straight away, with no teacher needed
+// A blunder is a move that leaves a piece to be taken (or lets them mate) when another move didn't.
+const CARE = { zap: true, strength: 1 };
+function blunderOf(pick, list) {
+  const h = pick.feats.harm, best = Math.min(...list.map((x) => x.feats.harm));
+  if (h < 2 || h - best < 2) return null;
+  const mate = pick.feats.opens;
+  return { kind: mate ? 'mate' : 'hang', note: mate ? 'That let them checkmate it' : `That left its ${pick.feats.hung || 'piece'} to be taken` };
+}
+function zapBlunder(x) {
+  const bl = x.blunder, before = x.value;
+  dopamine(x.kcs, -1, CARE.strength * (bl.kind === 'mate' ? 1.4 : 1) * surprise(x.kcs, -1)); // the move itself
+  // and the danger it ignored, on its own, so the lesson is about the danger and not about every move that looks like this one
+  const idea = bl.kind === 'mate' ? [['LOP', 'allowmate', 4]] : [['LOP', 'lose', 3], ['LOP', 'exposed', 2]];
+  const k = kenyon(idea); dopamine(k, -1, CARE.strength * 0.6 * surprise(k, -1));
+  x.value = valueOf(x.kcs);
+  Object.assign(bl, { zapped: true, before, after: x.value });
+  life.fear = clamp(life.fear + 0.1); life.blunders = (life.blunders || 0) + 1;
+  tell('blunder', { ...bl, kcs: x.kcs, force: x.force || 1, what: x.what });
 }
 
 // ---------------------------------------------------------------- teaching
@@ -382,7 +430,7 @@ function teach(kind, sign) {
 /** What it likes and fears: how much each idea changes its feeling about an ordinary move. */
 const IDEAS = [
   ['Taking a free piece', [['LO', 'prey N', 1.2], ['LO', 'win', 3], ['LO', 'win big', 2]]], ['Giving a piece away', [['LOP', 'lose', 3], ['LOP', 'lose big', 2.4]]],
-  ['Saving a piece in danger', [['LOP', 'flee', 2.4]]], ['Leaving a piece in danger', [['LOP', 'exposed', 2]]], ['Bringing out new pieces', [['ME', 'develop', 2]]],
+  ['Saving a piece in danger', [['LOP', 'flee', 2.4]]], ['Leaving a piece in danger', [['LOP', 'exposed', 2]]], ['Letting them checkmate', [['LOP', 'allowmate', 4]]], ['Bringing out new pieces', [['ME', 'develop', 2]]],
   ['Castling', [['ME', 'castle', 3.5]]], ['Walking the king around', [['ME', 'kingwalk', 2.2]]], ['Giving check', [['LO', 'check', 1.4]]],
   ['Forks', [['LO', 'fork', 2.4]], 'Tactics'], ['Pins', [['LO', 'pin', 2]], 'Tactics'], ['Skewers', [['LO', 'skewer', 2]], 'Tactics'], ['Discovered attacks', [['LO', 'discover', 2]], 'Tactics'],
   ['Sacrifices', [['LOP', 'lose', 3], ['LOP', 'sac', 2.2], ['LO', 'check', 1.4]], 'Tactics'], ['Scaring enemy pieces', [['LO', 'threat', 1.2]], 'Tactics'], ['Checkmate', [['LO', 'check', 1.4], ['LO', 'mate', 6]], 'Tactics'],
@@ -438,6 +486,6 @@ globalThis.TGFly = {
   card() { return { name: life.name, look: life.look || {}, lessons: lessons() }; },
   rename(n) { life.name = String(n).trim().slice(0, 16) || 'The Fly'; save(); tell('name'); },
   newGame() { lastMove = null; played = []; seenBy.lastId = null; }, on(f) { listeners.add(f); return () => listeners.delete(f); },
-  _internal: { kenyon, senseMove, dopamine, load },
+  _internal: { kenyon, senseMove, dopamine, load, CARE },
 };
 })();

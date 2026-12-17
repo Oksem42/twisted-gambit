@@ -719,7 +719,18 @@ if (globalThis.TGFly) {
     ok(tagsOf(position({ h1: 'wK', a1: 'wR', e5: 'bK', e8: 'bQ' }), 'a1', 'e1').includes('skewer'), 'skewer');
     ok(tagsOf(position({ e1: 'wK', e5: 'wP', h8: 'bK', a7: 'bP' }), 'e5', 'e6').includes('passed'), 'passed pawn');
     ok(!tagsOf(position({ e1: 'wK', e5: 'wP', h8: 'bK', d7: 'bP' }), 'e5', 'e6').includes('passed'), 'not passed');
-    eq(F.beliefs().length, 24);
+    eq(F.beliefs().length, 25);
+  });
+  test('the Fly gets zapped by itself for hanging a piece or letting them mate, and learns from it', () => {
+    F.reset();
+    const s = E.newGame({}); for (const [f, t] of [['e2', 'e4'], ['e7', 'e5'], ['f1', 'c4'], ['b8', 'c6'], ['d1', 'h5']]) E.makeMove(s, { from: S(f), to: S(t) });
+    const sense = (pos, f, t) => F._internal.senseMove(pos, E.legalMoves(pos, S(f)).find((x) => x.to === S(t)), pos.turn, {});
+    ok(sense(s, 'g8', 'f6').tags.includes('allowmate'), 'Nf6 lets Qxf7 mate'); ok(!sense(s, 'g7', 'g6').tags.includes('allowmate'), 'g6 is safe');
+    const hang = position({ e1: 'wK', d4: 'wN', h8: 'bK', e5: 'bP' }); eq(sense(hang, 'e1', 'e2').feats.hung, 'knight', 'leaves the knight to be taken');
+    let zaps = 0, late = 0;
+    for (let i = 0; i < 60; i++) { F.chooseAction(s); const b = F.lastMove.blunder; if (b) { ok(b.zapped && b.after < b.before, 'zapped'); zaps++; if (i >= 40) late++; } }
+    ok(zaps > 0, 'it blundered at least once'); ok(late <= 2, 'and then stopped: ' + late);
+    ok(like('Letting them checkmate') < -0.05, 'and fears it');
   });
   test('Fly Coach: the fly follows orders, a pointed-at piece and its opening', () => {
     F.reset();

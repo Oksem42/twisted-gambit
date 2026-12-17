@@ -235,7 +235,7 @@ function refresh() {
   el.querySelectorAll('[data-fly="good"],[data-fly="bad"]').forEach((b) => { b.disabled = !x || !!x.taught; });
   q('.fly-btn.good').classList.toggle('on', !!x && x.taught > 0); q('.fly-btn.bad').classList.toggle('on', !!x && x.taught < 0);
   q('.fly-lesson').textContent = mode === 'move' && resultNote ? resultNote : !x ? (mode === 'act' ? 'Watch what it does, then say if that was good or bad.' : 'After each of its moves, tell it if that was good or bad.')
-    : x.taught ? x.lesson || '' : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
+    : x.taught ? x.lesson || '' : x.blunder && x.blunder.zapped ? `${x.blunder.note}, so it got zapped: ${signed(clamp(x.blunder.before * (x.force || 1), -1, 1))} → ${signed(clamp(x.blunder.after * (x.force || 1), -1, 1))}.` : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
   q('.fly-options').innerHTML = mode === 'move' && x && x.options ? `<div class="fly-sub">It looked at ${x.looked} moves and was torn between</div>${x.options.map((o, i) => `<div class="fly-opt ${i ? '' : 'on'}"><b>${esc(o.text)}</b><span>${esc(o.tags.length ? F.SEES[o.tags[o.tags.length > 1 && ['center', 'edge', 'again'].includes(o.tags[0]) ? 1 : 0]] : 'nothing special')}</span><i>${signed(o.value)}</i></div>`).join('')}` : '';
   const more = q('.fly-more');
   if (mode !== 'act') { more.innerHTML = ''; return; }
@@ -279,6 +279,12 @@ function teach(sign) {
 F.on((what, x) => {
   if (what === 'think') { resultNote = ''; showThought(x); say(thoughtFor(x), 5200); refresh(); }
   if (what === 'taught') showLesson(x);
+  if (what === 'blunder') later(1500, () => { // after it has shown what it was thinking
+    fire(x.kcs); glow.memory = 0.7; glow.shock = 1.8; fly.zap = 1; begin('walk', performance.now(), 3);
+    setPhase(x.kind === 'mate' ? 'Shock dopamine: that let them checkmate' : 'Shock dopamine: that left a piece to be taken');
+    say(x.kind === 'mate' ? pick(['Bzzt! I left my king open!', 'Ow! That lets them mate me.']) : pick(['Bzzt! I left something hanging.', 'Ouch! That piece can just be taken.']), 4800);
+    later(700, () => showVote(clamp(x.after * x.force, -1, 1))); refresh();
+  });
   if (what === 'result') {
     const L = x.lesson; resultNote = L ? `It ${L.sign > 0 ? 'won' : 'lost'}, so ${L.n === 1 ? 'the move that led there' : `the ${L.n} moves that led there`} now feel${L.n === 1 ? 's' : ''} a bit ${L.sign > 0 ? 'better' : 'worse'}.` : '';
     say(x.outcome === 'win' ? 'I won?! I WON!' : x.outcome === 'loss' ? 'I lost. I should do that differently.' : 'Nobody won. Bzz.', 6000);
