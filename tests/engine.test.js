@@ -719,7 +719,7 @@ if (globalThis.TGFly) {
     ok(tagsOf(position({ h1: 'wK', a1: 'wR', e5: 'bK', e8: 'bQ' }), 'a1', 'e1').includes('skewer'), 'skewer');
     ok(tagsOf(position({ e1: 'wK', e5: 'wP', h8: 'bK', a7: 'bP' }), 'e5', 'e6').includes('passed'), 'passed pawn');
     ok(!tagsOf(position({ e1: 'wK', e5: 'wP', h8: 'bK', d7: 'bP' }), 'e5', 'e6').includes('passed'), 'not passed');
-    eq(F.beliefs().length, 25);
+    eq(F.beliefs().length, 26);
   });
   test('the Fly gets zapped by itself for hanging a piece or letting them mate, and learns from it', () => {
     F.reset();
@@ -731,6 +731,16 @@ if (globalThis.TGFly) {
     for (let i = 0; i < 60; i++) { F.chooseAction(s); const b = F.lastMove.blunder; if (b) { ok(b.zapped && b.after < b.before, 'zapped'); zaps++; if (i >= 40) late++; } }
     ok(zaps > 0, 'it blundered at least once'); ok(late <= 2, 'and then stopped: ' + late);
     ok(like('Letting them checkmate') < -0.05, 'and fears it');
+  });
+  test('the Fly sees traps two moves deep, but only minds them once you zap it', () => {
+    F.reset(); F._internal.CARE.zap = false;
+    const at = position({ e1: 'wK', d1: 'wQ', a1: 'wR', b4: 'bN', h8: 'bK', h2: 'wP' }), trap = (f, t) => F._internal.findTrap(at, E.legalMoves(at, S(f)).find((x) => x.to === S(t)), 'w');
+    eq(trap('d1', 'g4').piece, 'rook', 'Qg4 lets Nc2+ fork king and rook'); eq(trap('d1', 'c1').piece, 'queen', 'Qc1 lets Nd3+ fork king and queen'); eq(trap('h2', 'h3'), null, 'h3 keeps c2 guarded');
+    const rate = () => { let n = 0; for (let i = 0; i < 60; i++) { F.chooseAction(at); if (F.lastMove.trap) n++; } return n; };
+    const before = rate(); ok(before >= 3, 'an untaught fly walks into them: ' + before);
+    for (let i = 0; i < 200 && (F.life.trapZaps || 0) < 12; i++) { F.chooseAction(at); if (F.lastMove.trap) F.teach('move', -1); }
+    const after = rate(); ok(after < before / 2, `fewer once taught: ${before} → ${after}`);
+    F._internal.CARE.zap = true;
   });
   test('Fly Coach: the fly follows orders, a pointed-at piece and its opening', () => {
     F.reset();

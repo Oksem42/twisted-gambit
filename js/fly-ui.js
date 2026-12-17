@@ -224,18 +224,19 @@ const FEEL = { calm: 'Calm', happy: 'Happy', sad: 'Sulking', scared: 'Scared' };
 const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 100));
 function thoughtFor(x) {
   if (x.order) return x.order.followed ? `${pick(['Yes, coach!', 'On it, coach!', 'You got it!'])} ${x.order.say || ''} ${x.what}!` : x.order.ok ? `Hmm, I'd rather play ${x.what}.` : `I can't do “${x.order.name}” right now, coach. ${x.what} instead.`;
-  const f = x.value * (x.force || 1), tag = x.tags[0] && x.tags.find((k) => !['center', 'edge', 'again'].includes(k)) || x.tags[0];
+  const f = x.value * (x.force || 1), tag = (f < 0 && x.trap && F.life.trapZaps && 'trap') || (x.tags[0] && x.tags.find((k) => !['center', 'edge', 'again'].includes(k))) || x.tags[0];
   if (F.lessons() < 3 && Math.abs(f) < 0.06) return pick(['I moved a thing! Was that good?', 'What is this place? I pushed something.', 'Square. Other square. Is this right?']);
   if (Math.abs(f) < 0.06) return pick([`No idea about ${x.what}. Tell me?`, `${x.what}… I'm just guessing.`]);
   const s = tag ? F.SEES[tag] : 'that'; return f > 0 ? pick([`${x.what}! I like ${s}.`, `Ooh, ${s}. Smells like sugar.`]) : pick([`Ugh, ${s}. I have a bad feeling.`, `${x.what}… please don't zap me.`]);
 }
+const trapNote = () => (F.life.trapZaps ? 'It saw it coming and went anyway. Zap it again?' : 'It can see traps but doesn’t mind them yet: zap it to teach it.');
 function refresh() {
   const L = F.life, x = mode === 'act' ? F.lastAct : F.lastMove, next = F.nextStage();
   q('.fly-name').textContent = L.name; q('.fly-stage').textContent = F.stage(); q('.fly-feel').textContent = FEEL[F.feeling()];
   el.querySelectorAll('[data-fly="good"],[data-fly="bad"]').forEach((b) => { b.disabled = !x || !!x.taught; });
   q('.fly-btn.good').classList.toggle('on', !!x && x.taught > 0); q('.fly-btn.bad').classList.toggle('on', !!x && x.taught < 0);
   q('.fly-lesson').textContent = mode === 'move' && resultNote ? resultNote : !x ? (mode === 'act' ? 'Watch what it does, then say if that was good or bad.' : 'After each of its moves, tell it if that was good or bad.')
-    : x.taught ? x.lesson || '' : x.blunder && x.blunder.zapped ? `${x.blunder.note}, so it got zapped: ${signed(clamp(x.blunder.before * (x.force || 1), -1, 1))} → ${signed(clamp(x.blunder.after * (x.force || 1), -1, 1))}.` : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
+    : x.taught ? x.lesson || '' : x.blunder && x.blunder.zapped ? `${x.blunder.note}, so it got zapped: ${signed(clamp(x.blunder.before * (x.force || 1), -1, 1))} → ${signed(clamp(x.blunder.after * (x.force || 1), -1, 1))}.` : x.trap ? `That walks into a trap: two moves from now they can ${x.trap.kind === 'mate' ? 'checkmate it' : `win its ${x.trap.piece}`}. ${trapNote()}` : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
   q('.fly-options').innerHTML = mode === 'move' && x && x.options ? `<div class="fly-sub">It looked at ${x.looked} moves and was torn between</div>${x.options.map((o, i) => `<div class="fly-opt ${i ? '' : 'on'}"><b>${esc(o.text)}</b><span>${esc(o.tags.length ? F.SEES[o.tags[o.tags.length > 1 && ['center', 'edge', 'again'].includes(o.tags[0]) ? 1 : 0]] : 'nothing special')}</span><i>${signed(o.value)}</i></div>`).join('')}` : '';
   const more = q('.fly-more');
   if (mode !== 'act') { more.innerHTML = ''; return; }
@@ -269,7 +270,7 @@ el.addEventListener('click', (e) => {
 function teach(sign) {
   const r = F.teach(mode, sign); if (!r) return;
   const x = mode === 'act' ? F.lastAct : F.lastMove, big = Math.abs(r.after - r.before) * 100;
-  const main = r.tags.find((k) => !['center', 'edge', 'again'].includes(k)) || r.tags[0], about = mode === 'act' ? `“${r.what}”` : main ? `“${F.SEES[main]}”` : 'moves like this one';
+  const main = (sign < 0 && ['allowmate', 'trap'].find((k) => r.tags.includes(k))) || r.tags.find((k) => !['center', 'edge', 'again'].includes(k)) || r.tags[0], about = mode === 'act' ? `“${r.what}”` : main ? `“${F.SEES[main]}”` : 'moves like this one';
   resultNote = '';
   x.lesson = big < 3 ? `It already knew that about ${about}.` : `${sign > 0 ? (r.after > 0.02 ? 'Likes' : 'Less afraid of') : r.after < -0.02 ? 'Wary of' : 'Less keen on'} ${about}: ${signed(clamp(r.before * r.force, -1, 1))} → ${signed(clamp(r.after * r.force, -1, 1))}.`;
   const t = performance.now();
