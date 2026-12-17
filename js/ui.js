@@ -1375,16 +1375,19 @@ function pickMoveTo(i) {
   return doMove(opts[0]);
 }
 // ---------------------------------------------------------------- Fly Coach: the fly moves, you shout orders
-const COACH_MS = 9000;
+const COACH_MS = 5000, COACH_THINK = 1100; // it moves 5 s after its turn starts: the bar, then a moment to show it thinking
+const COACH_BAR = COACH_MS - COACH_THINK;
 let coachTimer = null;
 const coachReady = () => isCoach() && ui.phase === 'play' && !G.result && G.turn === ui.viewer && !!ui.coachT && !ui.coachT.thinking && ui.coachT.g === G;
 function coachCard() {
   const c = ui.viewer, t = ui.coachT, fly = esc(Fly.NAME), mine = G.turn === c && !G.result;
   const left = t && t.at ? Math.max(0, t.at - performance.now()) : 0, next = ui.coachNext;
   const nextName = next == null ? '' : typeof next === 'object' ? next.name : (Fly.ORDERS.find((o) => o.id === next) || {}).name;
-  const status = !mine ? `<h3><span class="spinner"></span>${nm(other(c))} is thinking…</h3><p>${next != null ? `Order ready for ${fly}'s next move: <b>${esc(nextName)}</b>` : `Pick an order now and ${fly} follows it on its next move.`}</p>`
+  const pre = ui.premoves.length ? `<p>${ui.premoves.length} premove${ui.premoves.length === 1 ? '' : 's'} queued: ${fly} plays ${ui.premoves.length === 1 ? 'it' : 'them'} exactly.</p><button class="btn small" data-act="premove-clear">Cancel premoves</button>` : '';
+  const status = !mine ? `<h3><span class="spinner"></span>${nm(other(c))} is thinking…</h3>${pre || `<p>${next != null ? `Order ready for ${fly}'s next move: <b>${esc(nextName)}</b>` : `Pick an order now and ${fly} follows it on its next move, or premove: move one of your pieces and ${fly} plays exactly that.`}</p>`}`
+    : pre ? `<h3>${I.fly} ${fly}'s move</h3>${pre}`
     : t && t.thinking ? `<h3><span class="spinner"></span>${fly} is thinking…</h3><p>Watch its brain light up below.</p>`
-    : `<h3>${I.fly} ${fly}'s move</h3><div class="coach-timer"><i style="animation-duration:${COACH_MS}ms;animation-delay:-${Math.round(COACH_MS - left)}ms"></i></div><p>It moves by itself when the bar runs out. Shout an order, or tap one of your pieces to make it move that one.</p>`;
+    : `<h3>${I.fly} ${fly}'s move</h3><div class="coach-timer"><i style="animation-duration:${COACH_BAR}ms;animation-delay:-${Math.round(COACH_BAR - left)}ms"></i></div><p>It moves by itself when the bar runs out. Shout an order, or tap one of your pieces to make it move that one.</p>`;
   return `<div class="card coach-card">${status}
     <div class="coach-orders">${Fly.ORDERS.map((o) => `<button class="btn small ${next === o.id ? 'on' : ''}" data-act="coach-order" data-order="${o.id}">${esc(o.name)}</button>`).join('')}</div>
     ${mine && t && !t.thinking ? '<button class="btn primary" data-act="coach-go">Let it decide now</button>' : ''}
@@ -1397,8 +1400,8 @@ function coachTurn() {
   if (ui.coachT && ui.coachT.g === G && ui.coachT.hist === G.history.length) return;
   clearTimeout(coachTimer);
   const queued = ui.coachNext; ui.coachNext = null;
-  ui.coachT = { g: G, hist: G.history.length, at: performance.now() + COACH_MS };
-  coachTimer = setTimeout(() => coachGo(queued), queued != null ? 600 : COACH_MS);
+  ui.coachT = { g: G, hist: G.history.length, at: performance.now() + COACH_BAR };
+  coachTimer = setTimeout(() => coachGo(queued), queued != null ? 600 : COACH_BAR);
 }
 function coachGo(order) {
   clearTimeout(coachTimer);
@@ -1413,7 +1416,7 @@ function coachGo(order) {
   coachTimer = setTimeout(() => {
     if (G !== game || G.history.length !== hist || G.turn !== ui.viewer || G.result || ui.phase !== 'play' || !action) return;
     doMove({ ...action.move });
-  }, 1100);
+  }, COACH_THINK);
 }
 
 function playCard() {
@@ -2155,7 +2158,7 @@ function canAct() {
 
 // ---------------------------------------------------------------- premoves (online and bot games)
 let preTimer = null;
-const canPremove = () => !isCoach() && !ui.spinning && !ui.mg && (ui.online || !!ui.bot) && ui.phase === 'play' && !G.result && G.turn !== ui.viewer
+const canPremove = () => !ui.spinning && !ui.mg && (ui.online || !!ui.bot) && ui.phase === 'play' && !G.result && G.turn !== ui.viewer
   && !ui.predict && overlay.classList.contains('hidden');
 
 /** The board as it will look once the queued premoves are played. */
@@ -2346,7 +2349,8 @@ boardEl.addEventListener('pointerdown', (e) => {
     if (step === 'heart') E.setHeart(G, ui.viewer, i);
     return render();
   }
-  if (isCoach()) { // the coach can't move pieces, only point at one
+  if (isCoach() && canPremove()) return onPremoveDown(i, e); // during their turn you can premove, and your fly plays exactly that
+  if (isCoach()) { // on its own turn the coach can't move pieces, only point at one
     const p = G.board[i];
     if (ui.phase !== 'play' || G.result || !p || p.owner !== ui.viewer) return;
     const order = { piece: i, name: `Move your ${PIECE_NAME[p.type].toLowerCase()} on ${E.sqName(i)}`, say: 'This one!' };
