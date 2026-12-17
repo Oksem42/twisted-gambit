@@ -732,6 +732,26 @@ if (globalThis.TGFly) {
     ok(zaps > 0, 'it blundered at least once'); ok(late <= 2, 'and then stopped: ' + late);
     ok(like('Letting them checkmate') < -0.05, 'and fears it');
   });
+  test('the Fly avoids stalemate and repetition when it isn’t losing, and closes in on a lone king', () => {
+    F.reset();
+    const st = position({ b6: 'wK', d7: 'wQ', a8: 'bK' });
+    for (let i = 0; i < 40; i++) { const a = F.chooseAction(st).move; ok(!(a.from === S('d7') && a.to === S('c7')), 'never Qc7 stalemate'); }
+    const s = E.newGame({}); for (const [f, t] of [['g1', 'f3'], ['g8', 'f6'], ['f3', 'g1'], ['f6', 'g8'], ['g1', 'f3'], ['g8', 'f6']]) E.makeMove(s, { from: S(f), to: S(t) });
+    for (let i = 0; i < 20; i++) { const a = F.chooseAction(s).move; ok(!(a.from === S('f3') && a.to === S('g1')), 'no going back to a position it has been in'); }
+    E.makeMove(s, { from: S('f3'), to: S('g1') });
+    for (let i = 0; i < 20; i++) { const a = F.chooseAction(s).move; ok(!(a.from === S('f6') && a.to === S('g8')), 'no threefold repetition'); }
+    for (const [k, q, bk] of [['e1', 'd1', 'e5'], ['a1', 'h1', 'd4'], ['c3', 'f5', 'h8']]) {
+      const g = position({ [k]: 'wK', [q]: 'wQ', [bk]: 'bK' }); F.newGame();
+      for (let i = 0; i < 200 && !g.result; i++) E.makeMove(g, (g.turn === 'w' ? F.chooseAction(g) : globalThis.TGBot.chooseAction(g)).move);
+      eq(g.result && g.result.reason, 'won by checkmate', `K+Q vs K from ${k} ${q} ${bk}`);
+    }
+  });
+  test('dev panel: set a belief and stats, then undo', () => {
+    F.reset();
+    const v = F.dev.setBelief('Castling', 0.6); ok(v > 0.4, 'likes castling now: ' + v);
+    F.dev.setStats({ good: 40, bad: 3, win: 7, mood: 0.5 }); eq(F.life.good, 40); eq(F.life.games.win, 7); eq(F.stage(), 'Learner');
+    ok(F.dev.hasBackup); ok(F.dev.restore(), 'undo'); eq(F.life.good, 0); ok(Math.abs(like('Castling')) < 0.1, 'castling back to neutral');
+  });
   test('the Fly sees traps two moves deep, but only minds them once you zap it', () => {
     F.reset(); F._internal.CARE.zap = false;
     const at = position({ e1: 'wK', d1: 'wQ', a1: 'wR', b4: 'bN', h8: 'bK', h2: 'wP' }), trap = (f, t) => F._internal.findTrap(at, E.legalMoves(at, S(f)).find((x) => x.to === S(t)), 'w');

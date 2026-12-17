@@ -979,3 +979,17 @@ a { color: inherit; }
 .auto-next .gi { width: 16px; height: 16px; vertical-align: -3px; }
 .go-card .auto-next { margin: 0 16px 10px; }
 .auto-next .btn-row { margin-top: 4px; }
+.fly-dev:empty { display: none; }
+.fly-dev { margin: 12px 0; padding: 10px; border: 1px dashed #f7c631; border-radius: 10px; }
+.fly-dev .dev-panel { border: 0; padding: 0; background: none; }
+.fly-dev h4 { margin: 12px 0 6px; }
+.fly-dev label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.fly-dev label span i { font-style: normal; opacity: .7; margin-left: 4px; }
+.fly-dev label.toggle-line { flex-direction: row; align-items: center; gap: 6px; margin: 6px 0; }
+.fly-dev input[type=number], .fly-dev select { width: 100%; padding: 4px 6px; border-radius: 6px; border: 1px solid #ffffff26; background: #0003; color: inherit; font: inherit; }
+.fly-dev input[type=range] { width: 100%; accent-color: #f7c631; }
+.dev-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 6px; }
+.dev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.dev-beliefs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 14px; }
+.dev-beliefs .fly-group { grid-column: 1 / -1; }
+.dev-msg { min-height: 1.2em; font-size: 13px; color: #f7c631; }

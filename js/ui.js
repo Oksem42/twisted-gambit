@@ -2477,7 +2477,7 @@ panel.addEventListener('click', (e) => {
     case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, devArmies()); sound('move'); } return render();
     case 'dev-tap': { const now = Date.now(); ui.devTaps = (ui.devTaps || []).filter((x) => now - x < 2500).concat(now); if (ui.devTaps.length >= 7) { ui.devTaps = []; devOn(); } return; }
     case 'dev-close': // back to the 3 normal choices; drop a pick that wasn't one of them
-      ui.devArmies = false;
+      ui.devArmies = false; FlyUI.setDev(false);
       if (G.armies[c] && !G.armyOffers[c].includes(G.armies[c])) { for (const p of G.board) if (p && p.owner === c) { delete p.kind; delete p.heart; } G.armies[c] = null; G.hearts[c] = null; }
       return render();
     case 'choose-move': { const m = ui.choice && ui.choice[+btn.dataset.k]; ui.choice = null; return m ? doMove(m) : render(); }
@@ -2609,9 +2609,10 @@ let devTyped = '';
 function devOn() {
   if (ui.devArmies) return;
   ui.devArmies = true;
+  FlyUI.setDev(true, () => { ui.devArmies = false; render(); });
   sound('end');
   const t = $('toast');
-  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army, except in online games.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
+  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army, except in online games, and <b>My Fly</b> lets you train your fly and set its stats.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
   t.classList.remove('hidden');
   t.querySelector('[data-t="ok"]').onclick = () => t.classList.add('hidden');
   setTimeout(() => t.classList.add('hidden'), 4000);

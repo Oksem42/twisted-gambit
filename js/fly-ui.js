@@ -17,6 +17,7 @@ el.innerHTML = `
   <div class="fly-brain"><canvas class="fly-cortex" aria-label="The fly's brain in 3D. Drag to turn it."></canvas><div class="fly-phase"></div></div>
   <div class="fly-vote"><span>Stay away</span><div class="fly-bar"><i></i></div><span>Go for it</span></div>
   <div class="fly-options"></div>
+  <div class="fly-dev"></div>
   <div class="fly-more"></div>
   <div class="fly-wardrobe"></div>`;
 const q = (s) => el.querySelector(s), world = q('.fly-world'), cortex = q('.fly-cortex');
@@ -236,7 +237,7 @@ function refresh() {
   el.querySelectorAll('[data-fly="good"],[data-fly="bad"]').forEach((b) => { b.disabled = !x || !!x.taught; });
   q('.fly-btn.good').classList.toggle('on', !!x && x.taught > 0); q('.fly-btn.bad').classList.toggle('on', !!x && x.taught < 0);
   q('.fly-lesson').textContent = mode === 'move' && resultNote ? resultNote : !x ? (mode === 'act' ? 'Watch what it does, then say if that was good or bad.' : 'After each of its moves, tell it if that was good or bad.')
-    : x.taught ? x.lesson || '' : x.blunder && x.blunder.zapped ? `${x.blunder.note}, so it got zapped: ${signed(clamp(x.blunder.before * (x.force || 1), -1, 1))} → ${signed(clamp(x.blunder.after * (x.force || 1), -1, 1))}.` : x.trap ? `That walks into a trap: two moves from now they can ${x.trap.kind === 'mate' ? 'checkmate it' : `win its ${x.trap.piece}`}. ${trapNote()}` : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
+    : x.taught ? x.lesson || '' : x.blunder && x.blunder.zapped ? `${x.blunder.note}, so it got zapped: ${signed(clamp(x.blunder.before * (x.force || 1), -1, 1))} → ${signed(clamp(x.blunder.after * (x.force || 1), -1, 1))}.` : x.noDraw && !x.trap ? `It saw that ${x.noDraw.what} would ${/repeat/.test(x.noDraw.why) ? 'repeat a position (the third time is a draw)' : `end the game in a draw (${x.noDraw.why})`}, so it played ${x.what} instead. No draws unless it's losing.` : x.trap ? `That walks into a trap: two moves from now they can ${x.trap.kind === 'mate' ? 'checkmate it' : `win its ${x.trap.piece}`}. ${trapNote()}` : mode === 'act' ? `It ${x.what}. Good or bad?` : `It played ${x.what}. Good or bad?`;
   q('.fly-options').innerHTML = mode === 'move' && x && x.options ? `<div class="fly-sub">It looked at ${x.looked} moves and was torn between</div>${x.options.map((o, i) => `<div class="fly-opt ${i ? '' : 'on'}"><b>${esc(o.text)}</b><span>${esc(o.tags.length ? F.SEES[o.tags[o.tags.length > 1 && ['center', 'edge', 'again'].includes(o.tags[0]) ? 1 : 0]] : 'nothing special')}</span><i>${signed(o.value)}</i></div>`).join('')}` : '';
   const more = q('.fly-more');
   if (mode !== 'act') { more.innerHTML = ''; return; }
@@ -311,7 +312,58 @@ function mount(slot, as, reply) {
   if (mode !== as) { mode = as; q('.fly-phase').textContent = ''; showVote(0); }
   onReply = reply || null; el.dataset.mode = as;
   if (el.parentNode !== slot) slot.appendChild(el);
-  refresh(); wardrobe(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop); }
+  refresh(); wardrobe(); devRender(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop); }
 }
-globalThis.TGFlyUI = { mount, refresh, el, portrait, LOOKS };
+// ---------------------------------------------------------------- dev panel (secret code): train it fast, set its stats by hand
+let devOn = false, devOff = null, devMsg = '';
+function devRender() {
+  const box = q('.fly-dev');
+  if (!devOn || mode !== 'act') { box.innerHTML = ''; return; }
+  const L = F.life, g = L.games, busy = F.dev.training, num = (k, v, label) => `<label><span>${label}</span><input type="number" min="0" step="1" data-dev-stat="${k}" value="${v}"></label>`;
+  let group = '';
+  box.innerHTML = `<div class="dev-panel"><b>DEV PANEL</b><span>Train ${esc(L.name)} and set its stats by hand. Changes are saved to its brain.</span><button class="btn ghost small" data-dev="close">Close</button></div>
+    <h4>Train</h4>
+    <div class="dev-row"><label><span>Games against Bot v1</span><select data-dev-games>${[5, 20, 50, 100].map((n) => `<option ${n === 20 ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="toggle-line"><input type="checkbox" data-dev-teacher checked> A teacher rewards and zaps its moves</label></div>
+    <div class="dev-row">${busy ? '<button class="btn" data-dev="stop">Stop training</button>' : '<button class="btn primary" data-dev="train">Train</button>'}</div>
+    <p class="dev-msg">${esc(devMsg)}</p>
+    <h4>Stats</h4>
+    <div class="dev-grid">${num('good', L.good, 'Rewards')}${num('bad', L.bad, 'Zaps')}${num('win', g.win, 'Wins')}${num('loss', g.loss, 'Losses')}${num('draw', g.draw, 'Draws')}</div>
+    <div class="dev-grid">
+      <label><span>Mood <i>${signed(L.mood)}</i></span><input type="range" min="-1" max="1" step="0.05" data-dev-stat="mood" value="${L.mood}"></label>
+      <label><span>Fear <i>${Math.round(L.fear * 100)}</i></span><input type="range" min="0" max="1" step="0.05" data-dev-stat="fear" value="${L.fear}"></label>
+    </div>
+    <label class="toggle-line"><input type="checkbox" data-dev-zap ${F.dev.CARE.zap ? 'checked' : ''}> Zaps itself for blunders (until the page reloads)</label>
+    <h4>Likes and fears</h4><p class="muted">Drag a slider to set how much it likes (+) or fears (−) each idea. Ideas that look alike move a little too.</p>
+    <div class="dev-beliefs">${F.beliefs().map((b) => `${b.group !== group ? `<div class="fly-group">${esc(group = b.group)}</div>` : ''}<label><span>${esc(b.name)} <i>${signed(b.value)}</i></span><input type="range" min="-1" max="1" step="0.05" data-dev-belief="${esc(b.name)}" value="${b.value.toFixed(2)}"></label>`).join('')}</div>
+    <div class="btn-row"><button class="btn small" data-dev="undo" ${F.dev.hasBackup && !busy ? '' : 'disabled'}>Undo all dev changes</button></div>`;
+}
+el.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dev]'); if (!b || b.disabled) return;
+  const a = b.dataset.dev;
+  if (a === 'close') { setDev(false); if (devOff) devOff(); return; }
+  if (a === 'stop') { F.dev.stop(); devMsg = 'Stopping after this move…'; return devRender(); }
+  if (a === 'undo') { if (confirm(`Put ${F.life.name} back the way it was before you used the dev panel?`) && F.dev.restore()) devMsg = 'Back to how it was.'; refresh(); return devRender(); }
+  if (a === 'train') {
+    const games = +q('[data-dev-games]').value, teacher = q('[data-dev-teacher]').checked;
+    devMsg = `Training: game 0 of ${games}…`; say('Training montage!', 3000);
+    const p = F.dev.train({ games, teacher }, (n, of, t) => { devMsg = `Training: game ${n} of ${of}. Won ${t.win}, lost ${t.loss}, drawn ${t.draw}.`; const m = q('.dev-msg'); if (m) m.textContent = devMsg; });
+    devRender();
+    p.then((t) => {
+      if (!t) return;
+      devMsg = `Done: ${t.win + t.loss + t.draw} games, won ${t.win}, lost ${t.loss}, drawn ${t.draw}${t.decided ? ` (${t.decided} long ones decided on material)` : ''}. ${teacher ? `The teacher gave ${t.rewards} rewards and ${t.zaps} zaps; ` : ''}it zapped itself ${t.blunders} times.`;
+      say(t.win > t.loss ? 'I feel stronger already!' : 'That was hard work.', 4000); refresh(); devRender();
+    });
+  }
+});
+el.addEventListener('input', (e) => { const t = e.target; if (t.matches('input[type=range]')) { const i = t.closest('label').querySelector('i'); if (i) i.textContent = t.dataset.devStat === 'fear' ? Math.round(t.value * 100) : signed(+t.value); } });
+el.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.devBelief) { const v = F.dev.setBelief(t.dataset.devBelief, +t.value); devMsg = `${t.dataset.devBelief}: now ${signed(v)}.`; refresh(); return devRender(); }
+  if (t.dataset.devStat) { F.dev.setStats({ [t.dataset.devStat]: t.value }); refresh(); return devRender(); }
+  if (t.matches('[data-dev-zap]')) F.dev.CARE.zap = t.checked;
+});
+function setDev(on, off) { devOn = !!on; if (off) devOff = off; devRender(); }
+F.on((what) => { if (what === 'dev' || what === 'reset') devRender(); });
+globalThis.TGFlyUI = { mount, refresh, el, portrait, LOOKS, setDev };
 })();

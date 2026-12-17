@@ -100,7 +100,7 @@ const SEES = { // sense -> how the fly would put it
   flee: 'saving a piece in danger', exposed: 'leaving a piece in danger', threat: 'scaring an enemy piece', develop: 'bringing out a new piece', castle: 'castling', kingwalk: 'walking the king around',
   center: 'the middle of the board', edge: 'the edge of the board', again: 'moving the same piece again', promote: 'becoming a bigger piece',
   fork: 'a fork', pin: 'pinning a piece', skewer: 'a skewer', discover: 'a discovered attack', sac: 'a sacrifice', ep: 'en passant', fianchetto: 'a fianchetto',
-  allowmate: 'letting them checkmate me', trap: 'walking into a trap', passed: 'pushing a passed pawn', openfile: 'a rook on an open file', kingattack: 'attacking the king', queenout: 'bringing the queen out early',
+  allowmate: 'letting them checkmate me', draw: 'ending the game in a draw', repeat: 'repeating a position', trap: 'walking into a trap', passed: 'pushing a passed pawn', openfile: 'a rook on an open file', kingattack: 'attacking the king', queenout: 'bringing the queen out early',
 };
 const DIRS = { B: [[1, 1], [1, -1], [-1, 1], [-1, -1]], R: [[1, 0], [-1, 0], [0, 1], [0, -1]] }; DIRS.Q = [...DIRS.B, ...DIRS.R];
 const seenVal = (q) => VAL(q.type === 'K' ? 'K' : q.shown || q.type); // what an enemy piece looks like it's worth
@@ -114,8 +114,10 @@ function attackedBefore(s, me) {
 }
 const snap = (s) => structuredClone({ ...s, snaps: [], history: s.history.slice(-2) });
 /** After this move, can the other side checkmate straight away? (Only checks can mate, so only those are tried.) */
-function opensMate(s, m, me) {
-  let t; try { t = snap(s); E.makeMove(t, { ...m, promo: m.promo || undefined }); } catch { return false; }
+/** The game as it would be after this move (null if it can't tell). */
+function future(s, m) { try { const t = snap(s); E.makeMove(t, { ...m, promo: m.promo || undefined }); return t; } catch { return null; } }
+function opensMate(s, m, me) { const t = future(s, m); return !!t && mateNext(t, me); }
+function mateNext(t, me) {
   if (t.result || t.turn === me) return false; // the game ended, or it's a bonus move
   const foe = t.turn;
   for (let i = 0; i < 64; i++) {
@@ -189,18 +191,23 @@ function senseMove(s, m, me, seen) {
   // lobula: prey
   if (prey) { add('LO', 'prey ' + (prey.shown || prey.type), 1.2); if (net >= 1) add('LO', 'win', 3, net >= 3 ? 'winbig' : 'win'); else if (net > -1) add('LO', 'even', 1.6, 'even'); if (net >= 3) add('LO', 'win big', 2); }
   if (m.promo) { add('LO', 'promote', 2.5, 'promote'); add('LO', 'become ' + m.promo, 1.5); }
-  const k = E.kingSq(b, foe);
+  const k = E.kingSq(b, foe), fut = s.twists.mines ? null : future(s, m); // played out in its head (not with hidden mines about)
   if (k >= 0 && E.inCheck(b, foe)) {
     add('LO', 'check', 1.4, 'check');
-    if (!s.twists.mines) try { const t = structuredClone({ ...s, snaps: [], history: s.history.slice(-2) }); E.makeMove(t, { ...m, promo: m.promo || undefined }); if (t.result && t.result.winner === me) add('LO', 'mate', 6, 'mate'); } catch { /* can't tell */ }
+    if (fut && fut.result && fut.result.winner === me) add('LO', 'mate', 6, 'mate');
   }
+  // draws: a move that ends the game level (stalemate, threefold repetition, the 50-move rule, too little left to mate),
+  // or one that goes back to a position it has already been in (the third time is a draw)
+  const draw = fut && fut.result && !fut.result.winner ? fut.result.reason : null;
+  const repeat = !!fut && !fut.result && (fut.positions[E.positionKey(fut)] || 0) >= 2;
+  if (draw) add('BODY', 'draw', 3, 'draw'); else if (repeat) add('BODY', 'repeat', 2, 'repeat');
   // lobula plate: looming danger
   if (net <= -1) { add('LOP', 'lose', 3, net <= -2 ? 'losebig' : 'lose'); if (net <= -2) add('LOP', 'lose big', 2.4); } else if (!risk) add('LOP', 'safe', 0.8);
   if (!stays && !risk && atRisk(s.board, m.from) >= 1) add('LOP', 'flee', 2.4, 'flee');
   let worst = 0, worstAt = -1, scare = 0;
   for (let i = 0; i < 64; i++) { const q = b[i]; if (!q || i === at || q.owner !== me) continue; const v = atRisk(b, i); if (v > worst) { worst = v; worstAt = i; } }
   if (worst >= 2) add('LOP', 'exposed', 2, 'exposed');
-  const opens = !tags.includes('mate') && !s.twists.mines && opensMate(s, m, me);
+  const opens = !tags.includes('mate') && !!fut && mateNext(fut, me);
   if (opens) add('LOP', 'allowmate', 4, 'allowmate');
   if (!stays && !risk) for (let i = 0; i < 64; i++) { const q = b[i]; if (q && q.owner === foe && q.type !== 'K' && VAL(q.shown || q.type) >= 3 && E.attackers(b, i, me).includes(at)) { scare = 1; break; } }
   if (scare) add('LO', 'threat', 1.2, 'threat');
@@ -247,18 +254,19 @@ function senseMove(s, m, me, seen) {
   const harm = tags.includes('mate') ? -99 : opens ? 40 : Math.max(risk, worst) - gain - (m.promo ? VAL(b[m.to].type) - 1 : 0);
   const hung = opens ? null : worst > risk ? b[worstAt] : risk ? mover : null;
   const feats = { capture: !!prey, safe: !risk, pawn: type === 'P', push: type === 'P' && step > 0, back: step < 0, storm, quiet: !prey && !check && !scare,
-    harm, hung: hung ? PIECE_NAME[hung.type] || 'piece' : null, opens };
+    harm, hung: hung ? PIECE_NAME[hung.type] || 'piece' : null, opens, draw, repeat, fut };
   return { senses: out, tags, feats };
 }
 
 // ---------------------------------------------------------------- the fly's life
 const KEY = 'tg.fly', HOUR = 36e5;
 const b64 = (u8) => { let t = ''; for (let i = 0; i < u8.length; i += 4096) t += String.fromCharCode(...u8.subarray(i, i + 4096)); return btoa(t); };
-const newLife = () => ({ v: 1, name: 'The Fly', born: Date.now(), at: Date.now(), mood: 0.1, fear: 0, good: 0, bad: 0, recent: [], games: { win: 0, loss: 0, draw: 0 }, look: {} });
+const newLife = () => ({ v: 1, name: 'The Fly', born: Date.now(), at: Date.now(), mood: 0.1, fear: 0, good: 0, bad: 0, recent: [], games: { win: 0, loss: 0, draw: 0 }, look: {}, trapZaps: 0, blunders: 0 });
 let played = []; // every move it made this game, for when the result comes in
 let life = null, lastMove = null, lastAct = null, saveTimer = null;
 const listeners = new Set();
-const tell = (what, data) => listeners.forEach((f) => { try { f(what, data); } catch (e) { console.error(e); } });
+let mute = false; // quiet while the dev panel trains it in the background
+const tell = (what, data) => !mute && listeners.forEach((f) => { try { f(what, data); } catch (e) { console.error(e); } });
 function save() {
   clearTimeout(saveTimer); saveTimer = null;
   const u = new Uint8Array(KC * MBON.length);
@@ -407,20 +415,34 @@ function chooseAction(s, coach) {
     }
   });
   if (!list.length) return Bot.chooseAction(s);
+  // No draws unless it's losing: a move that ends the game level, or goes back to a position it has already been in
+  // (the third time is a draw), is ruled out while a safe move that doesn't is there.
+  const lead = standing(s, me), behind = lead <= -3, skipped = [], safe = (x) => !x.feats.draw && !x.feats.opens && x.feats.harm < 2;
+  const drop = (bad) => { for (let i = list.length - 1; i >= 0; i--) if (bad(list[i])) skipped.unshift(list.splice(i, 1)[0]); };
+  if (!behind) {
+    if (list.some((x) => !x.feats.draw && !x.feats.opens)) drop((x) => x.feats.draw);
+    if (list.some((x) => safe(x) && !x.feats.repeat)) drop((x) => x.feats.repeat);
+  }
+  // Closing in: well ahead in an endgame that's going nowhere, it squeezes the enemy king instead of wandering until the 50-move rule.
+  if (lead >= 3 && (s.board.filter(Boolean).length <= 10 || s.halfmove >= 20)) {
+    let low = 0; for (const x of list) if (safe(x)) { x.drive = closeIn(x, me); low = Math.min(low, x.drive); }
+    for (const x of list) if (!safe(x)) x.drive = low - 2; // giving material back always ranks below every safe move
+  }
   // A frightened fly is less careful; a taught one trusts its feelings more.
   let sharp = (16 + Math.min(34, lessons() / 4)) * (1 - 0.35 * life.fear), told = null;
-  if (coach) { told = coachBonus(list, s, me, coach); sharp *= told.sharp; for (const x of list) x.pickBy = x.value + x.bonus; }
+  if (coach) { told = coachBonus(list, s, me, coach); sharp *= told.sharp; }
+  const pv = (x) => x.value + (coach ? x.bonus : 0) + (x.drive || 0); // what it picks by: its feeling, plus the coach and the closing-in instinct
   // It looks two moves ahead at the few moves it's most tempted by. Seeing a trap only changes its mind once you've zapped it for one.
   const look = (x) => { // returns true if it spotted a trap
     if (x.looked || s.twists.mines) return false; x.looked = true;
     if (x.feats.harm >= 2 || x.feats.opens || x.tags.includes('mate')) return false; // the danger is already plain to see
     const trap = findTrap(s, x.m, me); if (!trap) return false;
     x.trap = trap; x.senses.push(TRAP_SENSE); x.tags.push('trap');
-    const y = feel(x.senses); Object.assign(x, { kcs: y.kcs, force: y.force, raw: y.value, value: y.value * y.force }); if (coach) x.pickBy = x.value + x.bonus;
+    const y = feel(x.senses); Object.assign(x, { kcs: y.kcs, force: y.force, raw: y.value, value: y.value * y.force });
     return true;
   };
-  for (const x of list.slice().sort((a, b) => (b.pickBy ?? b.value) - (a.pickBy ?? a.value)).slice(0, LOOK_AHEAD)) look(x);
-  const u = Math.random(), choose = () => { const c = softPick(coach ? list.map((x) => ({ ...x, value: x.pickBy })) : list, sharp, u); return list.find((x) => x.m === c.m); };
+  for (const x of list.slice().sort((a, b) => pv(b) - pv(a)).slice(0, LOOK_AHEAD)) look(x);
+  const u = Math.random(), choose = () => { const c = softPick(list.map((x) => ({ ...x, value: pv(x) })), sharp, u); return list.find((x) => x.m === c.m); };
   let pick = choose();
   // It always looks ahead at the move it's about to play. Seeing a trap there only changes its mind if it has learnt to mind traps
   // (the same roll of the dice is used again, so an untaught fly makes the same choice).
@@ -432,6 +454,7 @@ function chooseAction(s, coach) {
   lastMove = { kcs: pick.kcs, value: pick.raw, force: pick.force, tags: pick.tags, taught: 0, what: label(pick).text, options: top.map(label), looked: list.length, ply: s.ply,
     order: told && told.order ? { name: told.order.name || 'that piece', say: told.order.say, ok: told.obeyed, followed: pick.ord > 0 } : null };
   lastMove.blunder = blunderOf(pick, list); lastMove.trap = pick.trap || null;
+  if (skipped.length) { const x = skipped.find((y) => y.feats.draw) || skipped[0]; lastMove.noDraw = { what: label(x).text, why: x.feats.draw || 'it would repeat a position, and the third time is a draw', n: skipped.length }; }
   played.push(lastMove); tell('think', lastMove);
   if (lastMove.blunder && CARE.zap && !(pick.ord > 0)) zapBlunder(lastMove); // following the coach's order isn't its own mistake
   saveSoon();
@@ -449,6 +472,21 @@ function blunderOf(pick, list) {
   if (h < 2 || h - best < 2) return null;
   const mate = pick.feats.opens;
   return { kind: mate ? 'mate' : 'hang', note: mate ? 'That let them checkmate it' : `That left its ${pick.feats.hung || 'piece'} to be taken` };
+}
+/** Material: its pieces minus what the other side's look like (it can't see through disguises). */
+function standing(s, me) { let n = 0; for (const p of s.board) if (p && p.type !== 'K') n += p.owner === me ? E.PIECE_VALUE[p.type] || 0 : -(VAL(p.shown || p.type)); return n; }
+/** How much a move closes in on the enemy king: fewer squares for it, own king nearer, it pushed to the edge; pawns and captures
+    also reset the 50-move count. */
+function closeIn(x, me) {
+  const t = x.feats.fut; if (!t || t.result || t.turn === me) return 0;
+  const ek = E.kingSq(t.board, t.turn), mk = E.kingSq(t.board, me); if (ek < 0 || mk < 0) return 0;
+  if (x.tags.includes('mate')) return 5;
+  // the box: every square the enemy king could walk to without stepping onto an attacked square
+  const free = (i) => !(t.board[i] && t.board[i].owner === me) && !E.attackers(t.board, i, me).length;
+  const seen = new Set([ek]), todo = [ek];
+  while (todo.length) { const i = todo.pop(); for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) { const f = E.fileOf(i) + df, r = E.rankOf(i) + dr, j = E.sq(f, r); if ((df || dr) && f >= 0 && f < 8 && r >= 0 && r < 8 && !seen.has(j) && free(j)) { seen.add(j); todo.push(j); } } }
+  const room = E.legalMoves(t, ek).length, apart = Math.max(Math.abs(E.fileOf(ek) - E.fileOf(mk)), Math.abs(E.rankOf(ek) - E.rankOf(mk)));
+  return -0.06 * seen.size - 0.05 * room - 0.1 * apart + (x.type === 'P' ? 0.25 : 0) + (x.feats.capture ? 0.3 : 0);
 }
 function zapBlunder(x) {
   const bl = x.blunder, before = x.value;
@@ -531,6 +569,80 @@ function learnFromResult(outcome) {
 function result(outcome) { const lesson = learnFromResult(outcome); life.games[outcome]++; life.mood = clamp(life.mood + (outcome === 'win' ? 0.5 : outcome === 'loss' ? -0.2 : 0), -1, 1); save(); tell('result', { outcome, lesson }); return lesson; }
 function reset() { const name = life.name; w = blank(); life = newLife(); life.name = name; lastMove = lastAct = null; played = []; save(); tell('reset'); }
 
+// ---------------------------------------------------------------- dev panel (unlocked with the secret code)
+let backup = null, training = null;
+const keepBackup = () => { if (backup == null) { save(); backup = localStorage.getItem(KEY); } };
+/** What a teacher who knows chess would say about a move: 1 good, -1 bad, 0 nothing to say. */
+function judge(t) {
+  const has = (...k) => k.some((x) => t.includes(x));
+  if (has('mate', 'winbig')) return 1;
+  if (has('allowmate', 'trap', 'losebig', 'lose', 'draw')) return -1;
+  if (has('exposed')) return has('win') ? 0 : -1;
+  if (has('win', 'flee', 'promote', 'fork')) return 1;
+  if (has('kingwalk', 'repeat')) return -1;
+  if (has('develop', 'castle')) return 1;
+  return 0;
+}
+/** Play `games` games against Bot v1 without showing them, learning from each result (and from a teacher, if on). */
+async function train({ games = 10, teacher = true, perGame = 12 } = {}, onProgress) {
+  if (training) return null;
+  keepBackup(); training = { stop: false };
+  const keep = { fear: life.fear, mood: life.mood }, sum = { win: 0, loss: 0, draw: 0, decided: 0, rewards: 0, zaps: 0, blunders: 0 };
+  const worth = (st, c) => st.board.reduce((a, p) => a + (p && p.type !== 'K' ? (E.PIECE_VALUE[p.type] || 0) * (p.owner === c ? 1 : -1) : 0), 0);
+  mute = true;
+  try {
+    for (let g = 0; g < games && !training.stop; g++) {
+      const st = E.newGame({}), me = g % 2 ? E.W : E.B; newGameState(); life.fear = 0;
+      let taught = 0, ply = 0;
+      for (; ply < 300 && !st.result && !training.stop; ply++) {
+        if (st.turn === me) {
+          const a = chooseAction(st), x = lastMove;
+          if (x.blunder && x.blunder.zapped) sum.blunders++;
+          else if (teacher && taught < perGame) { const j = judge(x.tags); if (j) { teach('move', j); taught++; sum[j > 0 ? 'rewards' : 'zaps']++; } }
+          life.fear = 0;
+          E.makeMove(st, a.move);
+        } else E.makeMove(st, Bot.chooseAction(st).move);
+        if (ply % 12 === 11) await new Promise((res) => setTimeout(res)); // let the page breathe
+      }
+      if (training.stop && !st.result) break;
+      let out;
+      if (st.result) out = !st.result.winner ? 'draw' : st.result.winner === me ? 'win' : 'loss';
+      else { const v = worth(st, me); out = v >= 5 ? 'win' : v <= -5 ? 'loss' : 'draw'; sum.decided++; } // a long game: decided on material
+      result(out); sum[out]++;
+      if (onProgress) onProgress(g + 1, games, sum);
+    }
+  } finally { mute = false; life.fear = keep.fear; life.mood = keep.mood; training = null; lastMove = null; played = []; save(); tell('dev'); }
+  return sum;
+}
+const newGameState = () => { lastMove = null; played = []; seenBy.lastId = null; };
+/** Set how much it likes an idea (-1..1) by giving the matching cells sugar or shocks until it's there. Nearby ideas move a little too. */
+function setBelief(name, target) {
+  const idea = IDEAS.find(([n]) => n === name); if (!idea) return null;
+  keepBackup();
+  const pats = ['P', 'N', 'B', 'Q'].map((t) => [['ME', 'piece ' + t, 1], ['ME', 'middle ring', 0.5], ['ME', 'mid', 0.5], ['ME', 'forward', 0.5], ...idea[1]]);
+  const now = () => pats.reduce((a, p) => a + feel(p).felt, 0) / 4;
+  for (let i = 0; i < 120; i++) {
+    const d = target - now(); if (Math.abs(d) < 0.03) break;
+    for (const p of pats) dopamine(kenyon(p), d > 0 ? 1 : -1, clamp(Math.abs(d) * 0.6, 0.03, 0.4));
+  }
+  save(); tell('dev');
+  return now();
+}
+function setStats(o) {
+  keepBackup();
+  const n = (v, a, b) => (Number.isFinite(+v) ? clamp(Math.round(+v), a, b) : undefined), f = (v, a, b) => (Number.isFinite(+v) ? clamp(+v, a, b) : undefined);
+  const put = (obj, k, v) => { if (v !== undefined) obj[k] = v; };
+  put(life, 'good', n(o.good, 0, 1e6)); put(life, 'bad', n(o.bad, 0, 1e6)); put(life, 'mood', f(o.mood, -1, 1)); put(life, 'fear', f(o.fear, 0, 1));
+  for (const k of ['win', 'loss', 'draw']) put(life.games, k, n(o[k], 0, 1e6));
+  save(); tell('dev');
+}
+function restoreBackup() {
+  if (backup == null) return false;
+  try { localStorage.setItem(KEY, backup); } catch { return false; }
+  load(); newGameState(); backup = null; tell('reset');
+  return true;
+}
+
 load();
 globalThis.TGFly = {
   get NAME() { return life.name; }, setup, chooseAction, acceptsDraw, teach, nextAct, beliefs, result, reset, tick, feeling, stage, nextStage, lessons, votes, valueOf, save, SEES, MBON, KC, ACTIVE, kcType,
@@ -539,7 +651,8 @@ globalThis.TGFly = {
   setLook(look) { life.look = { ...look }; save(); tell('look'); },
   card() { return { name: life.name, look: life.look || {}, lessons: lessons() }; },
   rename(n) { life.name = String(n).trim().slice(0, 16) || 'The Fly'; save(); tell('name'); },
-  newGame() { lastMove = null; played = []; seenBy.lastId = null; }, on(f) { listeners.add(f); return () => listeners.delete(f); },
-  _internal: { kenyon, senseMove, dopamine, load, CARE, findTrap },
+  newGame: newGameState, on(f) { listeners.add(f); return () => listeners.delete(f); },
+  _internal: { kenyon, senseMove, dopamine, load, CARE, findTrap, standing },
+  dev: { train, stop() { if (training) training.stop = true; }, get training() { return !!training; }, setBelief, setStats, restore: restoreBackup, get hasBackup() { return backup != null; }, CARE },
 };
 })();
