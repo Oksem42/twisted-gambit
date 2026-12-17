@@ -746,6 +746,13 @@ if (globalThis.TGFly) {
       eq(g.result && g.result.reason, 'won by checkmate', `K+Q vs K from ${k} ${q} ${bk}`);
     }
   });
+  test('the Fly always promotes to a queen', () => {
+    F.reset();
+    const s = position({ e1: 'wK', a7: 'wP', h8: 'bK', h1: 'bR' }, 'w', { history: true }); s.armies = { w: 'rome', b: 'rome' };
+    for (let i = 0; i < 60; i++) { const a = F.chooseAction(s).move; if (a.promo) eq(a.promo, 'Q'); }
+    let promos = 0; for (let i = 0; i < 60; i++) { const a = F.chooseAction(position({ e1: 'wK', b7: 'wP', h8: 'bK' })).move; if (a.promo) { eq(a.promo, 'Q'); promos++; } }
+    ok(promos > 0, 'it did promote');
+  });
   test('dev panel: set a belief and stats, then undo', () => {
     F.reset();
     const v = F.dev.setBelief('Castling', 0.6); ok(v > 0.4, 'likes castling now: ' + v);

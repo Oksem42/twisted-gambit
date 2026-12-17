@@ -409,7 +409,7 @@ function chooseAction(s, coach) {
   }
   s.board.forEach((p, i) => {
     if (!p || p.owner !== me) return;
-    for (const m of E.legalMoves(s, i)) for (const promo of m.promo ? E.promoOptions(s, me) : [undefined]) {
+    for (const m of E.legalMoves(s, i)) for (const promo of m.promo ? ['Q'] : [undefined]) { // it always promotes to a queen
       const mv = { ...m, promo }, { senses, tags, feats } = senseMove(s, mv, me, seenBy), x = feel(senses);
       list.push({ m: mv, senses, tags, feats, kcs: x.kcs, force: x.force, raw: x.value, value: x.value * x.force, id: p.id, type: p.type });
     }
