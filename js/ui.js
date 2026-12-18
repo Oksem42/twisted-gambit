@@ -1383,9 +1383,7 @@ function coachCard() {
   const c = ui.viewer, t = ui.coachT, fly = esc(Fly.NAME), mine = G.turn === c && !G.result;
   const left = t && t.at ? Math.max(0, t.at - performance.now()) : 0, next = ui.coachNext;
   const nextName = next == null ? '' : typeof next === 'object' ? next.name : (Fly.ORDERS.find((o) => o.id === next) || {}).name;
-  const pre = ui.premoves.length ? `<p>${ui.premoves.length} premove${ui.premoves.length === 1 ? '' : 's'} queued: ${fly} plays ${ui.premoves.length === 1 ? 'it' : 'them'} exactly.</p><button class="btn small" data-act="premove-clear">Cancel premoves</button>` : '';
-  const status = !mine ? `<h3><span class="spinner"></span>${nm(other(c))} is thinking…</h3>${pre || `<p>${next != null ? `Order ready for ${fly}'s next move: <b>${esc(nextName)}</b>` : `Pick an order now and ${fly} follows it on its next move, or premove: move one of your pieces and ${fly} plays exactly that.`}</p>`}`
-    : pre ? `<h3>${I.fly} ${fly}'s move</h3>${pre}`
+  const status = !mine ? `<h3><span class="spinner"></span>${nm(other(c))} is thinking…</h3><p>${next != null ? `Order ready for ${fly}'s next move: <b>${esc(nextName)}</b>` : `Pick an order now and ${fly} follows it on its next move.`}</p>`
     : t && t.thinking ? `<h3><span class="spinner"></span>${fly} is thinking…</h3><p>Watch its brain light up below.</p>`
     : `<h3>${I.fly} ${fly}'s move</h3><div class="coach-timer"><i style="animation-duration:${COACH_BAR}ms;animation-delay:-${Math.round(COACH_BAR - left)}ms"></i></div><p>It moves by itself when the bar runs out. Shout an order, or tap one of your pieces to make it move that one.</p>`;
   return `<div class="card coach-card">${status}
@@ -2158,7 +2156,7 @@ function canAct() {
 
 // ---------------------------------------------------------------- premoves (online and bot games)
 let preTimer = null;
-const canPremove = () => !ui.spinning && !ui.mg && (ui.online || !!ui.bot) && ui.phase === 'play' && !G.result && G.turn !== ui.viewer
+const canPremove = () => !isCoach() && !ui.spinning && !ui.mg && (ui.online || !!ui.bot) && ui.phase === 'play' && !G.result && G.turn !== ui.viewer
   && !ui.predict && overlay.classList.contains('hidden');
 
 /** The board as it will look once the queued premoves are played. */
@@ -2349,10 +2347,10 @@ boardEl.addEventListener('pointerdown', (e) => {
     if (step === 'heart') E.setHeart(G, ui.viewer, i);
     return render();
   }
-  if (isCoach() && canPremove()) return onPremoveDown(i, e); // during their turn you can premove, and your fly plays exactly that
-  if (isCoach()) { // on its own turn the coach can't move pieces, only point at one
+  if (isCoach()) { // the coach never moves pieces (no premoves either): on the fly's own turn you can only point at one
     const p = G.board[i];
     if (ui.phase !== 'play' || G.result || !p || p.owner !== ui.viewer) return;
+    if (G.turn !== ui.viewer) { ui.flash = `No premoves in Fly Coach: ${esc(Fly.NAME)} plays its own moves. Shout an order instead.`; return render(); }
     const order = { piece: i, name: `Move your ${PIECE_NAME[p.type].toLowerCase()} on ${E.sqName(i)}`, say: 'This one!' };
     if (coachReady()) return coachGo(order);
     ui.coachNext = order; return render();
