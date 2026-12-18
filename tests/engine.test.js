@@ -753,6 +753,18 @@ if (globalThis.TGFly) {
     let promos = 0; for (let i = 0; i < 60; i++) { const a = F.chooseAction(position({ e1: 'wK', b7: 'wP', h8: 'bK' })).move; if (a.promo) { eq(a.promo, 'Q'); promos++; } }
     ok(promos > 0, 'it did promote');
   });
+  test('the Fly promotes to a knight when that gives checkmate', () => {
+    F.reset();
+    // f8=N is mate (the black king is boxed in by its own pieces); f8=Q isn't even check, and fxg8 should still make a queen.
+    const at = () => position({ a1: 'wK', f7: 'wP', h7: 'bK', h8: 'bR', g8: 'bB', g7: 'bP', g6: 'bP', h6: 'bP' });
+    let mates = 0;
+    for (let i = 0; i < 40; i++) {
+      const s = at(), a = F.chooseAction(s).move;
+      if (a.from === S('f7') && a.to === S('f8')) { eq(a.promo, 'N'); E.makeMove(s, a); eq(s.result && s.result.winner, 'w', 'f8=N is mate'); mates++; }
+      if (a.from === S('f7') && a.to === S('g8')) eq(a.promo, 'Q');
+    }
+    ok(mates > 0, 'it found the knight mate: ' + mates);
+  });
   test('dev panel: set a belief and stats, then undo', () => {
     F.reset();
     const v = F.dev.setBelief('Castling', 0.6); ok(v > 0.4, 'likes castling now: ' + v);

@@ -409,7 +409,8 @@ function chooseAction(s, coach) {
   }
   s.board.forEach((p, i) => {
     if (!p || p.owner !== me) return;
-    for (const m of E.legalMoves(s, i)) for (const promo of m.promo ? ['Q'] : [undefined]) { // it always promotes to a queen
+    for (const m of E.legalMoves(s, i)) {
+      const promo = m.promo ? (knightMates(s, m, me) ? 'N' : 'Q') : undefined; // a queen, unless a knight gives checkmate
       const mv = { ...m, promo }, { senses, tags, feats } = senseMove(s, mv, me, seenBy), x = feel(senses);
       list.push({ m: mv, senses, tags, feats, kcs: x.kcs, force: x.force, raw: x.value, value: x.value * x.force, id: p.id, type: p.type });
     }
@@ -460,6 +461,13 @@ function chooseAction(s, coach) {
   saveSoon();
   const m = pick.m;
   return { type: 'move', move: { from: m.from, to: m.to, promo: m.promo, shoot: m.shoot || undefined, act: m.act || undefined, capSq: m.capSq != null ? m.capSq : undefined } };
+}
+
+/** Promoting to a knight checkmates (it would rather do that than make a queen). */
+function knightMates(s, m, me) {
+  if (s.twists.mines || !E.promoOptions(s, me).includes('N')) return false;
+  const t = future(s, { ...m, promo: 'N' });
+  return !!(t && t.result && t.result.winner === me);
 }
 
 // ---------------------------------------------------------------- blunders: punished straight away, with no teacher needed
@@ -583,9 +591,13 @@ function judge(t) {
   if (has('develop', 'castle')) return 1;
   return 0;
 }
-/** Play `games` games against Bot v1 without showing them, learning from each result (and from a teacher, if on). */
-async function train({ games = 10, teacher = true, perGame = 12 } = {}, onProgress) {
+/** Play `games` games against Bot v1 or Jules without showing them, learning from each result (and from a teacher, if on). */
+const JULES_MS = 150; // how long Jules thinks per move while training (it runs on the page, so it's kept short)
+async function train({ games = 10, teacher = true, perGame = 12, vs = 'v1' } = {}, onProgress) {
   if (training) return null;
+  const Jules = vs === 'jules' ? globalThis.TGJules : null;
+  if (vs === 'jules' && !Jules) return null;
+  const foe = (st) => { let a = null; if (Jules) try { a = Jules.chooseAction(st, { ms: JULES_MS }); } catch { a = null; } return a && a.type === 'move' ? a : Bot.chooseAction(st); };
   keepBackup(); training = { stop: false };
   const keep = { fear: life.fear, mood: life.mood }, sum = { win: 0, loss: 0, draw: 0, decided: 0, rewards: 0, zaps: 0, blunders: 0 };
   const worth = (st, c) => st.board.reduce((a, p) => a + (p && p.type !== 'K' ? (E.PIECE_VALUE[p.type] || 0) * (p.owner === c ? 1 : -1) : 0), 0);
@@ -601,8 +613,8 @@ async function train({ games = 10, teacher = true, perGame = 12 } = {}, onProgre
           else if (teacher && taught < perGame) { const j = judge(x.tags); if (j) { teach('move', j); taught++; sum[j > 0 ? 'rewards' : 'zaps']++; } }
           life.fear = 0;
           E.makeMove(st, a.move);
-        } else E.makeMove(st, Bot.chooseAction(st).move);
-        if (ply % 12 === 11) await new Promise((res) => setTimeout(res)); // let the page breathe
+        } else E.makeMove(st, foe(st).move);
+        if (Jules ? st.turn === me : ply % 12 === 11) await new Promise((res) => setTimeout(res)); // let the page breathe (after every Jules move)
       }
       if (training.stop && !st.result) break;
       let out;

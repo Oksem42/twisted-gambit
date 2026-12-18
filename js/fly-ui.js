@@ -315,7 +315,7 @@ function mount(slot, as, reply) {
   refresh(); wardrobe(); devRender(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop); }
 }
 // ---------------------------------------------------------------- dev panel (secret code): train it fast, set its stats by hand
-let devOn = false, devOff = null, devMsg = '';
+let devOn = false, devOff = null, devMsg = '', devVs = 'v1', devGames = 20;
 function devRender() {
   const box = q('.fly-dev');
   if (!devOn || mode !== 'act') { box.innerHTML = ''; return; }
@@ -323,7 +323,8 @@ function devRender() {
   let group = '';
   box.innerHTML = `<div class="dev-panel"><b>DEV PANEL</b><span>Train ${esc(L.name)} and set its stats by hand. Changes are saved to its brain.</span><button class="btn ghost small" data-dev="close">Close</button></div>
     <h4>Train</h4>
-    <div class="dev-row"><label><span>Games against Bot v1</span><select data-dev-games>${[5, 20, 50, 100].map((n) => `<option ${n === 20 ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="dev-row"><label><span>Opponent</span><select data-dev-vs><option value="v1" ${devVs === 'v1' ? 'selected' : ''}>Bot v1</option><option value="jules" ${devVs === 'jules' ? 'selected' : ''}>Jules</option></select></label>
+      <label><span>Games</span><select data-dev-games>${[5, 20, 50, 100].map((n) => `<option ${n === devGames ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="toggle-line"><input type="checkbox" data-dev-teacher checked> A teacher rewards and zaps its moves</label></div>
     <div class="dev-row">${busy ? '<button class="btn" data-dev="stop">Stop training</button>' : '<button class="btn primary" data-dev="train">Train</button>'}</div>
     <p class="dev-msg">${esc(devMsg)}</p>
@@ -345,13 +346,13 @@ el.addEventListener('click', (e) => {
   if (a === 'stop') { F.dev.stop(); devMsg = 'Stopping after this move…'; return devRender(); }
   if (a === 'undo') { if (confirm(`Put ${F.life.name} back the way it was before you used the dev panel?`) && F.dev.restore()) devMsg = 'Back to how it was.'; refresh(); return devRender(); }
   if (a === 'train') {
-    const games = +q('[data-dev-games]').value, teacher = q('[data-dev-teacher]').checked;
-    devMsg = `Training: game 0 of ${games}…`; say('Training montage!', 3000);
-    const p = F.dev.train({ games, teacher }, (n, of, t) => { devMsg = `Training: game ${n} of ${of}. Won ${t.win}, lost ${t.loss}, drawn ${t.draw}.`; const m = q('.dev-msg'); if (m) m.textContent = devMsg; });
+    const games = devGames = +q('[data-dev-games]').value, teacher = q('[data-dev-teacher]').checked, vs = devVs = q('[data-dev-vs]').value, who = vs === 'jules' ? 'Jules' : 'Bot v1';
+    devMsg = `Training against ${who}: game 0 of ${games}…`; say(vs === 'jules' ? 'Jules?! Gulp.' : 'Training montage!', 3000);
+    const p = F.dev.train({ games, teacher, vs }, (n, of, t) => { devMsg = `Training against ${who}: game ${n} of ${of}. Won ${t.win}, lost ${t.loss}, drawn ${t.draw}.`; const m = q('.dev-msg'); if (m) m.textContent = devMsg; });
     devRender();
     p.then((t) => {
       if (!t) return;
-      devMsg = `Done: ${t.win + t.loss + t.draw} games, won ${t.win}, lost ${t.loss}, drawn ${t.draw}${t.decided ? ` (${t.decided} long ones decided on material)` : ''}. ${teacher ? `The teacher gave ${t.rewards} rewards and ${t.zaps} zaps; ` : ''}it zapped itself ${t.blunders} times.`;
+      devMsg = `Done: ${t.win + t.loss + t.draw} games against ${who}, won ${t.win}, lost ${t.loss}, drawn ${t.draw}${t.decided ? ` (${t.decided} long ones decided on material)` : ''}. ${teacher ? `The teacher gave ${t.rewards} rewards and ${t.zaps} zaps; ` : ''}it zapped itself ${t.blunders} times.`;
       say(t.win > t.loss ? 'I feel stronger already!' : 'That was hard work.', 4000); refresh(); devRender();
     });
   }
