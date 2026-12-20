@@ -1,5 +1,5 @@
 (function () {
-// Bot v2: the medium opponent, between Bot v1 and Jules.
+// Bot 2: the medium opponent, between Bot v1 and Jules.
 // It thinks with Jules's search but only looks a couple of moves ahead and misjudges positions a little,
 // so it takes what you leave hanging and defends its own pieces, and still falls for deeper plans.
 const E = globalThis.TGEngine, Bot = globalThis.TGBot, Jules = globalThis.TGJules;
@@ -18,5 +18,5 @@ const chooseAction = (s, opts = {}) => Jules.chooseAction(s, { ms: opts.ms || 90
 const acceptsDraw = (s) => Jules.acceptsDraw(s, 60);
 const pickPush = (s) => Jules.pickPush(s, 12);
 
-globalThis.TGBot2 = { NAME: 'Bot v2', LIMIT, setup, chooseAction, acceptsDraw, pickPush };
+globalThis.TGBot2 = { NAME: 'Bot 2', LIMIT, setup, chooseAction, acceptsDraw, pickPush };
 })();

@@ -387,7 +387,7 @@ function search(S, depth, alpha, beta, ply, allowNull) {
   return best;
 }
 
-// A weaker player (Bot v2) uses the same search with a limit on it: { depth: how many plies it looks ahead,
+// A weaker player (Bot 2) uses the same search with a limit on it: { depth: how many plies it looks ahead,
 // noise: how far off it judges a move, in centipawns, slip: how often it plays without looking ahead }. null = full strength.
 let limit = null;
 const jitter = () => (limit ? (Math.random() + Math.random() + Math.random() - 1.5) * 2 * limit.noise : 0);

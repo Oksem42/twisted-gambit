@@ -1712,7 +1712,7 @@ function startBotGame(mode, id = 'v1') {
 }
 
 let botTimer = null;
-// Jules (and Bot v2, a limited Jules) searches in a background worker so you can premove while it thinks.
+// Jules (and Bot 2, a limited Jules) searches in a background worker so you can premove while it thinks.
 let julesWorker = null, julesBroken = false, julesAsk = 0;
 function julesThink(game, ms, limit) {
   return new Promise((resolve) => {
@@ -1766,7 +1766,7 @@ function botTurn() {
   clearTimeout(botTimer);
   if (!ui.bot || ui.phase !== 'play' || G.result || G.turn !== ui.bot.color) return;
   const game = G;
-  while (G.twists.powers && G.extraPicks[ui.bot.color] > 0) { // Typing Test prize: Jules goes for the Snake, Bot v2 does half the time, Bot v1 picks anything
+  while (G.twists.powers && G.extraPicks[ui.bot.color] > 0) { // Typing Test prize: Jules goes for the Snake, Bot 2 does half the time, Bot v1 picks anything
     const ids = Object.keys(E.POWERS).filter((id) => id !== 'typing');
     E.claimExtra(G, ui.bot.color, ui.bot.id === 'jules' || (ui.bot.id === 'v2' && Math.random() < 0.5) ? 'snake' : ids[Math.floor(Math.random() * ids.length)]);
   }

@@ -795,10 +795,10 @@ if (globalThis.TGFly) {
   F._internal.load();
 }
 
-// ------------------------------------------------ Bot v2 (needs js/jules.js and js/bot2.js)
+// ------------------------------------------------ Bot 2 (needs js/jules.js and js/bot2.js)
 if (globalThis.TGBot2) {
   const V2 = globalThis.TGBot2, Jules = globalThis.TGJules;
-  test('Bot v2 takes a hanging queen and plays mate in one', () => {
+  test('Bot 2 takes a hanging queen and plays mate in one', () => {
     let took = 0, mates = 0;
     for (let i = 0; i < 20; i++) {
       const a = V2.chooseAction(position({ e1: 'wK', d1: 'wR', d7: 'bQ', g8: 'bK', f7: 'bP', g7: 'bP', h7: 'bP' })).move; if (a.to === S('d7')) took++;
@@ -806,13 +806,13 @@ if (globalThis.TGBot2) {
     }
     ok(took >= 19, `took the queen ${took}/20`); eq(mates, 20, 'back-rank mate');
   });
-  test('Bot v2 is limited, and never leaves Jules limited', () => {
+  test('Bot 2 is limited, and never leaves Jules limited', () => {
     const s = E.newGame({}), seen = new Set();
     for (let i = 0; i < 30; i++) { const m = V2.chooseAction(s).move; seen.add(m.from + '-' + m.to); }
     ok(seen.size >= 4, 'varied openings: ' + seen.size);
     const r = Jules.reviewMove(position({ e1: 'wK', d1: 'wR', d7: 'bQ', g8: 'bK' }), { from: S('d1'), to: S('d7') }, 60); ok(r.same, 'Jules is back at full strength');
   });
-  test('Bot v2 beats Bot v1', () => {
+  test('Bot 2 beats Bot v1', () => {
     for (let g = 0; g < 4; g++) {
       const s = E.newGame({}), me = g % 2 ? 'w' : 'b';
       for (let p = 0; p < 300 && !s.result; p++) E.makeMove(s, (s.turn === me ? V2 : globalThis.TGBot).chooseAction(s).move);

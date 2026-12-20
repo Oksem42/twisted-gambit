@@ -315,7 +315,7 @@ function mount(slot, as, reply) {
   refresh(); wardrobe(); devRender(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(loop); }
 }
 // ---------------------------------------------------------------- dev panel (secret code): train it fast, set its stats by hand
-const DEV_FOES = { v1: 'Bot v1', v2: 'Bot v2', jules: 'Jules' };
+const DEV_FOES = { v1: 'Bot v1', v2: 'Bot 2', jules: 'Jules' };
 let devOn = false, devOff = null, devMsg = '', devVs = 'v1', devGames = 20;
 function devRender() {
   const box = q('.fly-dev');

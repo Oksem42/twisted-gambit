@@ -591,7 +591,7 @@ function judge(t) {
   if (has('develop', 'castle')) return 1;
   return 0;
 }
-/** Play `games` games against Bot v1, Bot v2 or Jules without showing them, learning from each result (and from a teacher, if on). */
+/** Play `games` games against Bot v1, Bot 2 or Jules without showing them, learning from each result (and from a teacher, if on). */
 const JULES_MS = 150; // how long Jules thinks per move while training (it runs on the page, so it's kept short)
 async function train({ games = 10, teacher = true, perGame = 12, vs = 'v1' } = {}, onProgress) {
   if (training) return null;

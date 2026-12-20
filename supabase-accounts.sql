@@ -53,7 +53,7 @@ create table if not exists public.gg_games (
 create index if not exists gg_games_white on public.gg_games (white, created_at desc);
 create index if not exists gg_games_black on public.gg_games (black, created_at desc);
 
--- Games against Bot v1, Bot v2 and Jules (stats only, not rated).
+-- Games against Bot v1, Bot 2 and Jules (stats only, not rated).
 create table if not exists public.gg_bot_games (
   id         bigint generated always as identity primary key,
   player     uuid not null references public.gg_profiles (id) on delete cascade,
