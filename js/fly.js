@@ -591,13 +591,13 @@ function judge(t) {
   if (has('develop', 'castle')) return 1;
   return 0;
 }
-/** Play `games` games against Bot v1 or Jules without showing them, learning from each result (and from a teacher, if on). */
+/** Play `games` games against Bot v1, Bot v2 or Jules without showing them, learning from each result (and from a teacher, if on). */
 const JULES_MS = 150; // how long Jules thinks per move while training (it runs on the page, so it's kept short)
 async function train({ games = 10, teacher = true, perGame = 12, vs = 'v1' } = {}, onProgress) {
   if (training) return null;
-  const Jules = vs === 'jules' ? globalThis.TGJules : null;
-  if (vs === 'jules' && !Jules) return null;
-  const foe = (st) => { let a = null; if (Jules) try { a = Jules.chooseAction(st, { ms: JULES_MS }); } catch { a = null; } return a && a.type === 'move' ? a : Bot.chooseAction(st); };
+  const Foe = { v2: globalThis.TGBot2, jules: globalThis.TGJules }[vs] || null; // null = Bot v1
+  if (vs !== 'v1' && !Foe) return null;
+  const foe = (st) => { let a = null; if (Foe) try { a = Foe.chooseAction(st, { ms: JULES_MS }); } catch { a = null; } return a && a.type === 'move' ? a : Bot.chooseAction(st); };
   keepBackup(); training = { stop: false };
   const keep = { fear: life.fear, mood: life.mood }, sum = { win: 0, loss: 0, draw: 0, decided: 0, rewards: 0, zaps: 0, blunders: 0 };
   const worth = (st, c) => st.board.reduce((a, p) => a + (p && p.type !== 'K' ? (E.PIECE_VALUE[p.type] || 0) * (p.owner === c ? 1 : -1) : 0), 0);
@@ -614,7 +614,7 @@ async function train({ games = 10, teacher = true, perGame = 12, vs = 'v1' } = {
           life.fear = 0;
           E.makeMove(st, a.move);
         } else E.makeMove(st, foe(st).move);
-        if (Jules ? st.turn === me : ply % 12 === 11) await new Promise((res) => setTimeout(res)); // let the page breathe (after every Jules move)
+        if (Foe ? st.turn === me : ply % 12 === 11) await new Promise((res) => setTimeout(res)); // let the page breathe (after every move of a bot that thinks)
       }
       if (training.stop && !st.result) break;
       let out;

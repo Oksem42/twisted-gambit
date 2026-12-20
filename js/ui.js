@@ -4,6 +4,7 @@ const { pieceSVG, tokenSVG } = globalThis.TGPieces;
 const I = globalThis.TGIcons;
 const Bot = globalThis.TGBot;
 const Jules = globalThis.TGJules;
+const Bot2 = globalThis.TGBot2;
 const Mini = globalThis.TGMini;
 const Acc = globalThis.TGAccounts;
 const Ach = globalThis.TGAch;
@@ -11,6 +12,7 @@ const Fly = globalThis.TGFly;
 const FlyUI = globalThis.TGFlyUI;
 const BOTS = {
   v1: { engine: Bot, name: Bot.NAME, tag: 'A friendly sparring partner', icon: I.robot },
+  v2: { engine: Bot2, name: Bot2.NAME, tag: 'Medium: punishes mistakes, and makes a few', icon: I.robot },
   jules: { engine: Jules, name: Jules.NAME, tag: 'Best chess player of all time', icon: I.crown },
   fly: { engine: Fly, get name() { return Fly.NAME; }, get tag() { return Fly.lessons() ? `${Fly.stage()}: ${Fly.lessons()} lesson${Fly.lessons() === 1 ? '' : 's'} so far. You are its teacher` : 'A brain modelled on a real fly’s, and it knows nothing yet. You teach it'; }, icon: I.fly },
 };
@@ -1710,11 +1712,11 @@ function startBotGame(mode, id = 'v1') {
 }
 
 let botTimer = null;
-// Jules searches in a background worker so you can premove while it thinks.
+// Jules (and Bot v2, a limited Jules) searches in a background worker so you can premove while it thinks.
 let julesWorker = null, julesBroken = false, julesAsk = 0;
-function julesThink(game, ms) {
+function julesThink(game, ms, limit) {
   return new Promise((resolve) => {
-    const onMain = () => { let a = null; try { a = Jules.chooseAction(game, { ms }); } catch { /* fall through */ } resolve(a); };
+    const onMain = () => { let a = null; try { a = Jules.chooseAction(game, { ms, limit }); } catch { /* fall through */ } resolve(a); };
     if (julesBroken) return setTimeout(onMain, 30);
     try { julesWorker = julesWorker || new Worker('js/jules-worker.js'); } catch { julesBroken = true; return setTimeout(onMain, 30); }
     const id = ++julesAsk, w = julesWorker;
@@ -1725,7 +1727,7 @@ function julesThink(game, ms) {
     const guard = setTimeout(onErr, ms + 4000);
     w.addEventListener('message', onMsg);
     w.addEventListener('error', onErr);
-    w.postMessage({ id, game: structuredClone(game), ms });
+    w.postMessage({ id, game: structuredClone(game), ms, limit });
   });
 }
 
@@ -1764,13 +1766,13 @@ function botTurn() {
   clearTimeout(botTimer);
   if (!ui.bot || ui.phase !== 'play' || G.result || G.turn !== ui.bot.color) return;
   const game = G;
-  while (G.twists.powers && G.extraPicks[ui.bot.color] > 0) { // Typing Test prize: Jules goes for the Snake, Bot v1 picks anything
+  while (G.twists.powers && G.extraPicks[ui.bot.color] > 0) { // Typing Test prize: Jules goes for the Snake, Bot v2 does half the time, Bot v1 picks anything
     const ids = Object.keys(E.POWERS).filter((id) => id !== 'typing');
-    E.claimExtra(G, ui.bot.color, ui.bot.id === 'jules' ? 'snake' : ids[Math.floor(Math.random() * ids.length)]);
+    E.claimExtra(G, ui.bot.color, ui.bot.id === 'jules' || (ui.bot.id === 'v2' && Math.random() < 0.5) ? 'snake' : ids[Math.floor(Math.random() * ids.length)]);
   }
   if (G.twists.powers && E.freePushOptions(G, ui.bot.color).length) { // the Tug of War prize comes first
     const opts = E.freePushOptions(G, ui.bot.color);
-    const o = ui.bot.id === 'jules' ? Jules.pickPush(G) : opts[Math.floor(Math.random() * opts.length)].args;
+    const o = BOTS[ui.bot.id].engine.pickPush ? BOTS[ui.bot.id].engine.pickPush(G) : opts[Math.floor(Math.random() * opts.length)].args;
     try { E.freePush(G, o.from, o.to); stageFx({ kind: 'piston', args: o }, [{ from: o.from, to: o.to }], []); sound('move'); render(); } catch { /* skip the push */ }
   }
   if (ui.bot.id === 'jules') {
@@ -1779,6 +1781,11 @@ function botTurn() {
       const thinkMs = Math.max(300, Math.min(2500, timeLeft(ui.bot.color) / 25));
       julesThink(G, thinkMs).then((action) => botPlay(game, action));
     }, 80 + fxWait());
+  } else if (ui.bot.id === 'v2') {
+    botTimer = setTimeout(() => {
+      if (G !== game || !ui.bot || G.turn !== ui.bot.color) return;
+      julesThink(G, 900, Bot2.LIMIT).then((action) => botPlay(game, action));
+    }, 400 + Math.random() * 600 + fxWait());
   } else if (ui.bot.id === 'fly') { // you can see it think first, then it moves
     botTimer = setTimeout(() => {
       if (G !== game || !ui.bot || G.turn !== ui.bot.color || G.result) return;
@@ -2022,7 +2029,7 @@ function openAccount(note = '') {
       <div class="acct-summary"><div><div class="acct-big">${all ? all.rating : 1200}</div><div class="muted">Overall rating</div></div>
         <div><div class="acct-big">${all ? `${all.wins}–${all.losses}–${all.draws}` : '0–0–0'}</div><div class="muted">Rated record (W–L–D)</div></div></div>
       <div class="section-label">Ratings by mode</div><table class="acct-table">${rows}</table>
-      <div class="section-label">Against the bots (W–L–D)</div><table class="acct-table">${bot('v1')}${bot('jules')}</table>
+      <div class="section-label">Against the bots (W–L–D)</div><table class="acct-table">${bot('v1')}${bot('v2')}${bot('jules')}</table>
       <div class="section-label">Recent rated games</div><table class="acct-table">${recent}</table>
       ${reviewHistory()}
       <div class="btn-row"><button class="btn" data-acct="signout">Sign out</button></div>`;

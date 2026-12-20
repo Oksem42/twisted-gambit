@@ -387,8 +387,40 @@ function search(S, depth, alpha, beta, ply, allowNull) {
   return best;
 }
 
+// A weaker player (Bot v2) uses the same search with a limit on it: { depth: how many plies it looks ahead,
+// noise: how far off it judges a move, in centipawns, slip: how often it plays without looking ahead }. null = full strength.
+let limit = null;
+const jitter = () => (limit ? (Math.random() + Math.random() + Math.random() - 1.5) * 2 * limit.noise : 0);
+/** A limited player's choice: every move is scored exactly to a fixed depth, then misjudged a little. */
+function softRoot(S, rootMoves, ms) {
+  deadline = Date.now() + ms;
+  nodes = 0;
+  killers.length = 0;
+  hist.fill(0);
+  const few = S.b.reduce((n, x) => n + (x && Math.abs(x) !== 7 ? 1 : 0), 0) <= 8;
+  const top = few ? limit.depth + 2 : Math.random() < limit.slip ? 1 : limit.depth; // a bare board is easier to read, so it can finish a won game
+  let best = null, score = -INF, done = 0;
+  try {
+    for (let depth = 1; depth <= top; depth++) {
+      let bm = null, bs = -INF, bv = -INF;
+      for (const m of rootMoves) {
+        const u = play(S, m);
+        if (!u) continue;
+        let sc;
+        try { sc = -search(S, depth - 1, -INF, INF, 1, true); } finally { unmake(S, u); }
+        const v = sc + jitter() * (few ? 0.15 : 1);
+        if (v > bv) { bv = v; bs = sc; bm = m; }
+      }
+      if (bm === null) break;
+      best = bm; score = bs; done = depth;
+    }
+  } catch (e) { if (e !== STOP) throw e; }
+  return { move: best === null ? rootMoves[0] : best, score, depth: done };
+}
+
 /** Iterative deepening over the given root moves. Returns { move, score, depth } (move may be null). */
 function rootSearch(S, rootMoves, ms) {
+  if (limit) return softRoot(S, rootMoves, ms);
   deadline = Date.now() + ms;
   nodes = 0;
   killers.length = 0;
@@ -522,19 +554,20 @@ function gambleChoose(G, ms) {
   hist.fill(0);
   let best = moves.length ? { type: 'move', move: toGameMove(moves[0]) } : { type: 'buy', piece: buys[0].piece, sq: buys[0].sq };
   try {
-    for (let depth = 1; depth <= 12; depth++) {
+    for (let depth = 1; depth <= (limit ? limit.depth : 12); depth++) {
       const started = Date.now();
       const S = fromGame(G, botColor);
       let alpha = -INF, top = null;
       for (const m of moves) {
-        const sc = gambleMove(S, m, depth, alpha, INF, 0);
+        let sc = gambleMove(S, m, depth, limit ? -INF : alpha, INF, 0);
+        if (sc !== null) sc += jitter();
         if (sc !== null && sc > alpha) { alpha = sc; top = { type: 'move', move: toGameMove(m) }; }
       }
       for (const b of buys) {
         S.b[b.sq] = b.t * us;
         const ep = S.ep;
         S.ep = -1; S.side = -us;
-        const sc = -gambleSearch(S, depth - 1, -INF, INF, 1) - COIN_CP * (E.PRICES[b.piece] + 1);
+        const sc = -gambleSearch(S, depth - 1, -INF, INF, 1) - COIN_CP * (E.PRICES[b.piece] + 1) + jitter();
         S.b[b.sq] = 0; S.side = us; S.ep = ep;
         if (sc > alpha) { alpha = sc; top = { type: 'buy', piece: b.piece, sq: b.sq }; }
       }
@@ -601,6 +634,10 @@ function scoreAction(G, botColor, apply, depth) {
 }
 
 function chooseAction(G, opts = {}) {
+  limit = opts.limit || null;
+  try { return think(G, opts); } finally { limit = null; }
+}
+function think(G, opts) {
   const botColor = G.turn, ms = Math.max(150, opts.ms || 1500);
   if (G.twists.gambler) return gambleChoose(G, ms);
   if (G.twists.history) return historyChoose(G, ms);
@@ -679,14 +716,14 @@ function choosePower(G, botColor, action, ms) {
       if (!opts.length) continue;
       const id = E.powerAt(G, botColor, k).id;
       if (E.POWERS[id].game) { // Jules wins most minigames, so it values the prize highly
-        const sc = pass + PRIZE_CP[id] * 0.75 - 40;
+        const sc = pass + PRIZE_CP[id] * (limit ? 0.5 : 0.75) - 40;
         if (sc > bestScore) { bestScore = sc; best = { type: 'power', slot: k, args: {} }; }
         continue;
       }
       const sample = opts.length > 40 ? opts.slice().sort(() => Math.random() - 0.5).slice(0, 40) : opts;
       const trap = id === 'banana' || id === 'portals' || id === 'wall' ? 15 : 0;
       for (const o of sample) {
-        const sc = scoreAction(G, botColor, (g) => E.usePower(g, k, o.args), 1) + trap;
+        const sc = scoreAction(G, botColor, (g) => E.usePower(g, k, o.args), 1) + trap + jitter();
         if (sc > bestScore + 25) { bestScore = sc; best = { type: 'power', slot: k, args: o.args }; }
       }
     }
@@ -694,12 +731,12 @@ function choosePower(G, botColor, action, ms) {
   return best;
 }
 /** Tug of War prize: the best enemy piece to push before moving. */
-function pickPush(G) {
+function pickPush(G, tries = 60) {
   const c = G.turn, opts = E.freePushOptions(G, c);
   deadline = Date.now() + 700;
   let best = opts[0] && opts[0].args, bs = -INF;
   try {
-    for (const o of opts.slice(0, 60)) {
+    for (const o of opts.slice(0, tries)) {
       const sc = scoreAction(G, c, (g) => E.freePush(g, o.args.from, o.args.to), 1);
       if (sc > bs) { bs = sc; best = o.args; }
     }
@@ -720,11 +757,11 @@ function historyChoose(G, ms) {
   deadline = Date.now() + ms;
   let done = null;
   try {
-    for (let depth = 0; depth <= 6; depth++) {
+    for (let depth = 0; depth <= (limit ? limit.depth - 1 : 6); depth++) {
       const t0 = Date.now();
       let bs = -INF, bm = null;
       for (const m of moves) {
-        const sc = scoreAction(G, c, (g) => E.makeMove(g, toAct(m)), depth);
+        const sc = scoreAction(G, c, (g) => E.makeMove(g, toAct(m)), depth) + jitter();
         if (sc > bs) { bs = sc; bm = m; }
       }
       done = bm;
@@ -750,11 +787,11 @@ function setup(s, c) {
 }
 
 /** Jules accepts a draw only when it's worse off. */
-function acceptsDraw(G) {
+function acceptsDraw(G, below = -150) {
   const botColor = G.turn === E.W ? E.B : E.W; // the offer comes on the human's turn
   const S = fromGame(G, botColor);
   const e = evaluate(S) * (S.side === S.bot ? 1 : -1);
-  return e < -150;
+  return e < below;
 }
 
 /** Game review: Jules's best move in this position, and how the move actually played compares (side to move's view). */

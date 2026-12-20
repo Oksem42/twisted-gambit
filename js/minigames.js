@@ -16,10 +16,10 @@ const KEYS = {
 };
 const SOLO_TAP = [' ', 'Enter', 'a', 'A', 'l', 'L'];
 const BOT_RANGE = { // [min, max] of a bot's result
-  snake: { v1: [45, 230], jules: [160, 250] },
-  asteroids: { v1: [140, 520], jules: [360, 600] },
-  tug: { v1: [20, 36], jules: [33, 47] },
-  typing: { v1: [28, 52], jules: [62, 88] }, // words per minute
+  snake: { v1: [45, 230], v2: [100, 240], jules: [160, 250] },
+  asteroids: { v1: [140, 520], v2: [250, 560], jules: [360, 600] },
+  tug: { v1: [20, 36], v2: [27, 41], jules: [33, 47] },
+  typing: { v1: [28, 52], v2: [45, 70], jules: [62, 88] }, // words per minute
 };
 
 function rng(seed) {
@@ -151,12 +151,12 @@ function start(el, opts) {
     const s = st[p.color] = { score: 0, done: false, final: null, p };
     if (p.type === 'local') s.game = opts.kind === 'snake' ? newSnake(opts.seed) : opts.kind === 'asteroids' ? newRocks(opts.seed) : null;
     if (p.type === 'bot') {
-      const [a, b] = BOT_RANGE[opts.kind][p.bot === 'jules' ? 'jules' : 'v1'];
+      const [a, b] = BOT_RANGE[opts.kind][p.bot] || BOT_RANGE[opts.kind].v1;
       const v = Math.round(a + Math.random() * (b - a));
       s.final = v;
       if (opts.kind === 'snake') { // bots either crash at some point, or make it to the end with some apples
-        const j = p.bot === 'jules', crash = Math.random() < (j ? 0.25 : 0.55);
-        s.final = crash ? v : SURVIVED + Math.round(j ? 7 + Math.random() * 8 : 3 + Math.random() * 7);
+        const j = p.bot === 'jules', crash = Math.random() < (j ? 0.25 : p.bot === 'v2' ? 0.4 : 0.55);
+        s.final = crash ? v : SURVIVED + Math.round(j ? 7 + Math.random() * 8 : p.bot === 'v2' ? 5 + Math.random() * 7 : 3 + Math.random() * 7);
       }
     }
   }
@@ -387,7 +387,7 @@ function startTyping(el, opts) {
   for (const p of players) {
     st[p.color] = { p, score: 0, done: false, typed: 0 };
     if (p.type === 'bot') {
-      const [lo, hi] = BOT_RANGE.typing[p.bot === 'jules' ? 'jules' : 'v1'];
+      const [lo, hi] = BOT_RANGE.typing[p.bot] || BOT_RANGE.typing.v1;
       const wpm = lo + Math.random() * (hi - lo);
       st[p.color].wpm = wpm;
       st[p.color].final = Math.round(wpm * 10);
