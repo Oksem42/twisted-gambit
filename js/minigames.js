@@ -224,6 +224,7 @@ function start(el, opts) {
       opts.onDone(p.color, st[p.color].final);
     }
     status.textContent = players.every((p) => st[p.color].done) ? 'Finished!' : 'Waiting for your opponent to finish…';
+    el.querySelector('.mg-leave').classList.add('hidden'); // your score is in: leaving now would cut the other player off
     draw();
   };
   /** Stop early once a local player has already beaten every finished opponent. */
@@ -353,7 +354,8 @@ function start(el, opts) {
 
 // ---------------------------------------------------------------- Typing Test
 // Everyone types the same passage (two random sentences). Score = words per minute × 10, where a "word" is
-// 5 characters. Finish the passage, or stop at 60 seconds and be scored on what's typed correctly so far.
+// 5 characters. Nobody is cut off while they're still typing: it ends when the passage is finished, or, once the
+// minute is up, after 10 seconds with no progress (3 minutes at most), scored on what's typed correctly so far.
 const SENTENCES = [
   'The knight jumped over the wall and landed right next to the queen.',
   'Never trust a pawn that moves like it has somewhere important to be.',
@@ -382,7 +384,7 @@ function startTyping(el, opts) {
   const a = pick();
   let b = pick();
   for (let k = 0; k < 5 && b === a; k++) b = pick();
-  const text = `${a} ${b}`, LIMIT = 60000;
+  const text = `${a} ${b}`, LIMIT = 60000, IDLE = 10000, HARD = 180000;
   const st = {};
   for (const p of players) {
     st[p.color] = { p, score: 0, done: false, typed: 0 };
@@ -396,7 +398,7 @@ function startTyping(el, opts) {
   }
   const wpmOf = (chars, ms) => (ms > 0 ? (chars / 5) / (ms / 60000) : 0);
   const fmt = (score) => `${(score / 10).toFixed(1)} WPM`;
-  let stopped = false, cd = 0, timer = 0, progTimer = 0, current = null, t0 = 0;
+  let stopped = false, cd = 0, timer = 0, progTimer = 0, current = null, t0 = 0, moved = 0, best = 0;
   const queue = locals.slice(); // two people on one device take turns
 
   el.innerHTML = `<div class="mg-card typing">
@@ -448,6 +450,7 @@ function startTyping(el, opts) {
     if (queue.length) return nextTurn();
     for (const p of players) if (p.type === 'bot' && !st[p.color].done) { st[p.color].score = st[p.color].final; st[p.color].typed = text.length; finish(p.color); }
     status.textContent = players.every((p) => st[p.color].done) ? 'Finished!' : 'Waiting for your opponent to finish…';
+    el.querySelector('.mg-leave').classList.add('hidden'); // your score is in: leaving now would cut the other player off
     bars();
   };
   const tick = () => {
@@ -457,8 +460,12 @@ function startTyping(el, opts) {
       const s = st[current.color], good = paint();
       s.typed = good;
       s.score = Math.round(wpmOf(good, el2) * 10);
-      if (good >= text.length || el2 >= LIMIT) endLocal();
-      else status.textContent = `${Math.max(0, Math.ceil((LIMIT - el2) / 1000))}s left`;
+      if (good > best) { best = good; moved = now; }
+      const idle = now - moved;
+      if (good >= text.length || el2 >= HARD || (el2 >= LIMIT && idle >= IDLE)) endLocal();
+      else if (input.value.length >= text.length) status.textContent = 'Almost! Fix the red part to finish.';
+      else if (el2 < LIMIT) status.textContent = `${Math.max(0, Math.ceil((LIMIT - el2) / 1000))}s left`;
+      else status.textContent = idle < 3000 ? 'Overtime: keep typing to finish!' : `Keep typing! Ends in ${Math.ceil((IDLE - idle) / 1000)}s`;
     }
     for (const p of players) {
       if (p.type !== 'bot' || st[p.color].done) continue;
@@ -483,7 +490,7 @@ function startTyping(el, opts) {
       n--;
       if (n > 0) { status.textContent = `${n}…`; return; }
       clearInterval(cd);
-      t0 = performance.now();
+      t0 = moved = performance.now(); best = 0;
       for (const p of players) if (p.type === 'bot' && !st[p.color].t0) st[p.color].t0 = t0;
       input.disabled = false;
       input.focus();

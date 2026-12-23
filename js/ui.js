@@ -467,7 +467,7 @@ function applyRemote(a) {
           ui.fresh = null;
           ui.anim = slidesFor(a.move);
           moveFx(a.move, false);
-          if (armyFx) ui.fx = armyFx;
+          launchArmyFx(armyFx);
           afterAction();
         };
         const spin = G.twists.gambler ? E.previewSpin(G, a.move) : null;
@@ -483,7 +483,7 @@ function applyRemote(a) {
       case 'mgScore':
         if (ui.mg && !ui.mg.closing) { ui.mg.scores[a.color] = a.score; ui.mg.handle.remote(a.color, a.score, true); finishMinigameUI(); }
         return;
-      case 'claimExtra': E.claimExtra(G, a.color, a.id); break;
+      case 'claimExtra': E.claimExtra(G, a.color, a.id, !!a.dev); break; // dev: from the dev panel
       case 'mgProg': if (ui.mg && !ui.mg.closing) ui.mg.handle.remote(a.color, a.score, false); return;
       case 'buy':
         if (a.t != null) ui.clock[G.turn] = Math.min(TIME_CONTROL, a.t);
@@ -554,7 +554,11 @@ function finishReconnect(m) {
   if (ahead) { G = theirs; ui.clock.w = m.clock.w; ui.clock.b = m.clock.b; if (m.ready) ui.ready = { ...ui.ready, ...m.ready }; }
   clearTimeout(reconnectTimer);
   n.status = 'connected';
+  // The same minigame is still going here: a short drop doesn't restart it. Send a finished score again, in case it got lost.
+  const mg = ui.mg && !ui.mg.closing && G.minigame && G.minigame.seed === ui.mg.seed ? ui.mg : null;
+  if (mg) ui.mg = null;
   cancelSpin();
+  if (mg) { ui.mg = mg; mg.game = G; $('mg').classList.remove('hidden'); if (mg.scores[ui.viewer] != null) sendAct({ kind: 'mgScore', color: ui.viewer, score: mg.scores[ui.viewer] }); stopClock(); return render(); }
   if (G.result) return gameOver();
   if (ui.phase === 'secret') checkReady();
   if (ui.phase === 'play') { startClock(G.turn); coachTurn(); }
@@ -703,6 +707,7 @@ function renderBoard() {
     }
   }
   boardEl.innerHTML = html;
+  hideInFlight();
 }
 
 function material(c) {
@@ -1197,7 +1202,8 @@ function powersCard() {
       <span class="ps-ic">${I['pw_' + id]}</span><span class="ps-name">${P.name}</span><span class="ps-state">Extra</span></button>`;
   }).join('');
   const picks = G.extraPicks[c] > 0 && !ui.mg ? `<button class="btn primary" data-act="pick-extra">${I.trophy} Choose your extra power${G.extraPicks[c] > 1 ? ` (${G.extraPicks[c]})` : ''}</button>` : '';
-  return `<div class="card powers"><h3>${I.bolt} Powers</h3><div class="power-grid">${slots}</div>${extras ? `<div class="power-grid extras">${extras}</div>` : ''}${picks}${push}
+  const dev = ui.devArmies ? `<div class="dev-panel"><b>DEV PANEL</b><button class="btn small primary" data-act="dev-power" ${ui.mg ? 'disabled' : ''}>Take any power</button><button class="btn ghost small" data-act="dev-close">Close</button></div>` : '';
+  return `<div class="card powers"><h3 data-act="dev-tap">${I.bolt} Powers</h3>${dev}<div class="power-grid">${slots}</div>${extras ? `<div class="power-grid extras">${extras}</div>` : ''}${picks}${push}
     <p class="shop-help">Using a power takes your turn. A used power recharges for ${E.POWER_RECHARGE} turns, then comes back as a new random one. Hover a power to read what it does.</p></div>`;
 }
 /** Historical Chess: what each special unit on the board does, yours first, beside the board. */
@@ -1227,17 +1233,17 @@ function armyUnitsCard() {
   return `<div class="card army-units"><h3>${I.helmet} Special units</h3>${side(me, 'You')}${side(foe, nm(foe))}</div>`;
 }
 /** Typing Test prize: choose any power (except Typing Test) to keep as an extra. */
-function openExtraPicker() {
+function openExtraPicker(dev = false) { // dev: the dev panel can take any power, any time
   const c = ui.viewer;
-  if (!(G.extraPicks[c] > 0)) return;
-  const ids = Object.keys(E.POWERS).filter((id) => id !== 'typing');
-  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Choose an extra power"><div class="modal-head"><h2>${I.trophy} Choose your extra power</h2><button class="btn ghost small" data-close>✕</button></div>
+  if (dev ? !(ui.devArmies && G.twists.powers && ui.phase === 'play' && !G.result) : !(G.extraPicks[c] > 0)) return;
+  const game = G, ids = Object.keys(E.POWERS).filter((id) => dev || id !== 'typing');
+  modal.innerHTML = `<div class="modal" role="dialog" aria-label="Choose an extra power"><div class="modal-head"><h2>${dev ? `${I.bolt} Dev panel: take any power` : `${I.trophy} Choose your extra power`}</h2><button class="btn ghost small" data-close>✕</button></div>
     <div class="modal-body"><p class="lobby-help">It waits beside your 3 slots until you use it. Using it takes your turn, like any power, and then it's gone.</p>
       <div class="pick-grid">${ids.map((id) => `<button class="pick-power" data-pick="${id}"><span class="ps-ic">${I['pw_' + id]}</span><span><b>${esc(E.POWERS[id].name)}</b><span class="muted">${esc(E.POWERS[id].desc)}</span></span></button>`).join('')}</div></div></div>`;
   modal.classList.remove('hidden');
   modal.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
-    try { E.claimExtra(G, c, b.dataset.pick); } catch (e) { ui.flash = e.message; }
-    sendAct({ kind: 'claimExtra', color: c, id: b.dataset.pick });
+    if (G !== game || G.result || ui.mg) { closeModal(); return render(); } // the game moved on while this was open
+    try { E.claimExtra(G, c, b.dataset.pick, dev); sendAct({ kind: 'claimExtra', color: c, id: b.dataset.pick, dev: dev || undefined }); } catch (e) { ui.flash = e.message; }
     sound('reveal');
     closeModal();
     render();
@@ -1301,7 +1307,7 @@ function startMinigameUI() {
     color: c, name: esc(ui.names[c] || COLOR[c]), bot: ui.bot && ui.bot.id,
     type: ui.bot && ui.bot.color === c ? 'bot' : ui.online && c !== ui.viewer ? 'remote' : 'local',
   }));
-  const state = ui.mg = { scores: {}, game: G };
+  const state = ui.mg = { scores: {}, game: G, seed: mg.seed };
   render();
   state.handle = Mini.start($('mg'), {
     kind: mg.id, seed: mg.seed, players,
@@ -1420,7 +1426,7 @@ function coachGo(order) {
 }
 
 function playCard() {
-  if (ui.choice) return choiceCard();
+  if (ui.choice) return ''; // it's at the top of the panel
   if (ui.predict) return predictCard();
   if (ui.mg) return `<div class="card"><h3><span class="spinner"></span>Minigame!</h3><p>The clocks are paused until it ends.</p></div>`;
   if (ui.spinning) return `<div class="card"><h3><span class="spinner"></span>Spinning the wheel…</h3><p>The clock is paused until it lands.</p></div>`;
@@ -1524,7 +1530,23 @@ function movesHTML() {
 }
 
 let flyScroll = 0;
+// The panel keeps its place when it's redrawn. It starts at the top, and goes back there when something needs an answer.
+const place = { key: '', asking: false, back: null };
+const panelKey = () => `${ui.gameNo || 0}|${ui.phase}|${ui.phase === 'secret' ? currentStep() : ''}|${!!ui.review}`;
+function panelPlace() {
+  const pb = $('panel-body'), list = panel.querySelector('.army-list');
+  return pb ? { top: pb.scrollTop, end: pb.scrollTop > 0 && pb.scrollTop + pb.clientHeight >= pb.scrollHeight - 4, list: list ? list.scrollTop : 0 } : null;
+}
+function restorePlace(pb, was) {
+  const key = panelKey(), asking = ui.phase === 'play' && !!(ui.choice || ui.drawOffered || connectionCard());
+  if (key !== place.key) { was = null; place.back = null; } else if (asking && !place.asking) { place.back = was; was = null; } else if (!asking && place.asking) { was = place.back; place.back = null; }
+  place.key = key; place.asking = asking;
+  if (!was) return;
+  pb.scrollTop = was.end ? pb.scrollHeight : was.top; // someone reading the newest moves at the bottom stays there
+  const list = panel.querySelector('.army-list'); if (list) list.scrollTop = was.list;
+}
 function renderPanel() {
+  const was = panelPlace();
   const mode = nowMode();
   let chips = `${ui.shuffle && ui.phase !== 'menu' ? `<span class="chip">${I.shuffle} Shuffle</span>` : ''}<span class="chip">${mode.icon} ${mode.name}</span>`;
   if (ui.online && ui.net) {
@@ -1548,7 +1570,8 @@ function renderPanel() {
   } else if (ui.phase === 'play') {
     const showSecrets = ui.online || ui.bot || G.turn === ui.viewer;
     const items = showSecrets ? secretItems(ui.viewer) : '';
-    body = powersCard() + armyUnitsCard() + connectionCard() + drawOfferCard() + playCard() + shopCard() + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
+    body = connectionCard() + drawOfferCard() + (ui.choice ? choiceCard() : '') + powersCard() + armyUnitsCard() + playCard() // anything to answer comes first
+       + shopCard() + (items ? `<div class="card"><h3>${I.lock} Your secrets</h3><ul class="secret-list">${items}</ul></div>` : '');
   } else {
     body = connectionCard() + (ui.review ? reviewCard() : overCard());
   }
@@ -1571,7 +1594,7 @@ function renderPanel() {
     </div>`;
   const pb = $('panel-body');
   if (flyHere) { if (!$('fly-home')) FlyUI.mount($('fly-slot'), 'move'); pb.scrollTop = flyScroll; pb.addEventListener('scroll', () => { flyScroll = pb.scrollTop; }); } // keep your place while teaching
-  else if (ui.phase === 'play') pb.scrollTop = pb.scrollHeight;
+  else restorePlace(pb, was);
 }
 
 function renderBoardModal() {
@@ -1749,10 +1772,10 @@ function botPlay(game, action) {
       else {
         const armyFx = armyFxFor(move);
         E.makeMove(G, move);
-        if (armyFx) ui.fx = armyFx;
         sound(G.lastExplosion != null ? 'boom' : G.check ? 'check' : capturesNow() > before ? 'capture' : 'move');
         ui.anim = slidesFor(move);
         moveFx(move, false);
+        launchArmyFx(armyFx);
       }
     } catch { return; }
     ui.fresh = action.type === 'buy' ? action.sq : null;
@@ -1826,9 +1849,10 @@ function afterAction() {
 let handoffTimer = null;
 /** Clear everything a previous game might have left running, so a new game always starts playable. */
 function resetTransient() {
+  ui.gameNo = (ui.gameNo || 0) + 1;
   clearTimeout(handoffTimer); clearTimeout(botTimer); clearTimeout(preTimer); clearTimeout(coachTimer); clearTimeout(autoTimer); ui.auto = null;
   ui.plain = false; ui.badArmy = false; ui.coachT = null; ui.coachNext = null; ui.oppPlan = null; ui.oppFly = null; ui.coachOf = null;
-  ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null;
+  ui.predict = null; ui.promo = null; ui.power = null; ui.buyType = null; ui.fx = null; ui.anim = null; ui.flight = null;
   ui.arrows = []; ui.marks = []; arrowDrag = null; clearTimeout(pressTimer);
   ui.frames = []; ui.review = null; ui.analysis = null; ui.armyIntro = false; ui.choice = null;
   ui.achDeficit = 0;
@@ -2081,7 +2105,7 @@ function commitMove(m, dropped, act) {
   ui.fresh = dropped ? m.to : null;
   ui.anim = dropped ? null : slidesFor(m);
   moveFx(m, dropped);
-  if (armyFx) ui.fx = armyFx;
+  launchArmyFx(armyFx);
   ui.flash = '';
   afterAction();
 }
@@ -2473,6 +2497,7 @@ panel.addEventListener('click', (e) => {
       return render();
     }
     case 'pick-extra': return openExtraPicker();
+    case 'dev-power': return openExtraPicker(true);
     case 'auto-stop': return stopAuto();
     case 'auto-now': return autoGo();
     case 'plan-random': for (const k of Object.keys(Fly.PLAN)) { const l = Fly.PLAN[k]; ui.plan[k] = l[1 + Math.floor(Math.random() * (l.length - 1))].id; } store.set('plan', ui.plan); return render();
@@ -2616,7 +2641,7 @@ function devOn() {
   FlyUI.setDev(true, () => { ui.devArmies = false; render(); });
   sound('end');
   const t = $('toast');
-  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army, online games included, and <b>My Fly</b> lets you train your fly and set its stats.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
+  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess lists every army, the Powers card in "Regular chess" lets you take any power, and <b>My Fly</b> lets you train your fly and set its stats.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
   t.classList.remove('hidden');
   t.querySelector('[data-t="ok"]').onclick = () => t.classList.add('hidden');
   setTimeout(() => t.classList.add('hidden'), 4000);
@@ -3101,7 +3126,45 @@ function armyFxFor(m) {
   const legal = E.legalMoves(G, m.from).find((x) => x.to === m.to && !!x.shoot === !!m.shoot && (x.act || null) === (m.act || null) && (x.capSq == null ? null : x.capSq) === (m.capSq == null ? null : m.capSq));
   if (!legal) return null;
   const a = armyOfKind(p.kind);
-  return { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture, act: legal.act, dest: legal.dest };
+  const fx = { kind: 'army', unit: p.kind, color: a ? a.color : '#c8962d', from: m.from, to: m.to, shoot: !!legal.shoot, via: legal.via, capSq: legal.capSq, capture: !!legal.capture, act: legal.act, dest: legal.dest };
+  fx.ms = flightTime(fx);
+  if (fx.ms) { fx.shooter = pieceHTML(p); fx.victim = G.board[m.to] ? pieceHTML(G.board[m.to]) : ''; }
+  return fx;
+}
+/** How long the arrow, ball or flame of this move is in the air (0 = the move has no projectile). */
+function flightTime(fx) {
+  switch (fx.unit) {
+    case 'bombard': return 520;
+    case 'longbow': return 480;
+    case 'greekfire': return 420;
+    case 'galleon': return fx.shoot ? 480 : 0;
+    case 'musket': return fx.shoot ? 300 : 0;
+    case 'ballista': case 'cannon': return fx.capture ? 380 : 0;
+    case 'crossbow': return fx.capture && Math.abs(E.rankOf(fx.to) - E.rankOf(fx.from)) === 2 ? 300 : 0;
+    default: return 0;
+  }
+}
+/** Show an army move. With a projectile nothing slides: the piece waits where it fired from, and appears where the shot lands. */
+function launchArmyFx(fx) {
+  if (!fx) return;
+  ui.fx = fx;
+  if (!fx.ms || reduceMotion()) return;
+  if (!fx.shoot) { ui.anim = (ui.anim || []).filter((x) => x.from !== fx.from); ui.fresh = null; }
+  const f = ui.flight = { g: G, to: fx.to, shoot: fx.shoot, until: performance.now() + fx.ms };
+  ui.fxUntil = Math.max(ui.fxUntil || 0, f.until + 150);
+  setTimeout(() => {
+    if (ui.flight !== f) return;
+    ui.flight = null;
+    const pc = f.g === G && !f.shoot && boardEl.querySelector(`[data-sq="${f.to}"] .pc`);
+    if (pc) { pc.style.visibility = ''; pc.classList.add('land'); }
+  }, fx.ms);
+}
+/** While a shot is in the air, the piece that fired it hasn't arrived yet (the board may be redrawn meanwhile). */
+function hideInFlight() {
+  const f = ui.flight;
+  if (!f || f.g !== G || f.shoot || performance.now() >= f.until) return;
+  const pc = boardEl.querySelector(`[data-sq="${f.to}"] .pc`);
+  if (pc) pc.style.visibility = 'hidden';
 }
 function projectile(cls, from, to, html = '', ms = 700) {
   const s = sqBox(from), t = sqBox(to);
@@ -3114,6 +3177,10 @@ function runArmyFx(fx) {
   const col = { '--ac': fx.color };
   const ring = (at, delay = 0) => { const el = fxBox('fx-army-ring', [at], '', 1200 + delay, col); if (el) el.style.animationDelay = `${delay}ms`; };
   const burst = (at, delay, cls = 'fx-hit') => setTimeout(() => fxBox(cls, [at], '', 900, col), delay);
+  if (fx.ms) { // until the shot lands, the shooter is still where it fired from and its target still stands
+    if (!fx.shoot) fxBox('fx-hold', [fx.from], fx.shooter, fx.ms);
+    if (fx.victim) fxBox('fx-hold', [fx.to], fx.victim, fx.ms);
+  }
   const line = [];
   if (fx.unit === 'chariot' || fx.unit === 'strategos') {
     const df = Math.sign(E.fileOf(fx.to) - E.fileOf(fx.from)), dr = Math.sign(E.rankOf(fx.to) - E.rankOf(fx.from));
@@ -3123,8 +3190,8 @@ function runArmyFx(fx) {
     case 'galleon':
       if (!fx.shoot) break;
       fxBox('fx-smoke', [fx.from], '', 1200);
-      projectile('ball', fx.from, fx.to, '', 480);
-      burst(fx.to, 480, 'fx-boomhit');
+      projectile('ball', fx.from, fx.to, '', fx.ms);
+      burst(fx.to, fx.ms, 'fx-boomhit');
       shake('quaking', 450);
       return;
     case 'daveyjones': // the sea rises where he walks
@@ -3142,8 +3209,8 @@ function runArmyFx(fx) {
     case 'musket':
       if (!fx.shoot) break;
       fxBox('fx-smoke', [fx.from], '', 900);
-      projectile('bolt', fx.from, fx.to, '', 220);
-      burst(fx.to, 220);
+      projectile('bolt', fx.from, fx.to, '', fx.ms);
+      burst(fx.to, fx.ms);
       return;
     case 'kungfu':
       if (fx.act !== 'throw') break;
@@ -3153,25 +3220,25 @@ function runArmyFx(fx) {
       return;
     case 'bombard':
       fxBox('fx-smoke', [fx.from], '', 1200);
-      projectile('ball', fx.from, fx.to, '', 520);
-      burst(fx.to, 520, 'fx-boomhit');
+      projectile('ball', fx.from, fx.to, '', fx.ms);
+      burst(fx.to, fx.ms, 'fx-boomhit');
       shake('quaking', 500);
       return;
     case 'longbow':
-      projectile('arrow', fx.from, fx.to, '', 480);
-      burst(fx.to, 480);
+      projectile('arrow', fx.from, fx.to, '', fx.ms);
+      burst(fx.to, fx.ms);
       return;
     case 'greekfire':
-      projectile('fire', fx.from, fx.to, '', 420);
-      burst(fx.to, 420, 'fx-burn');
+      projectile('fire', fx.from, fx.to, '', fx.ms);
+      burst(fx.to, fx.ms, 'fx-burn');
       return;
     case 'ballista': case 'cannon':
-      if (fx.capture) { projectile(fx.unit === 'cannon' ? 'ball' : 'bolt', fx.from, fx.to, '', 380); burst(fx.to, 380, fx.unit === 'cannon' ? 'fx-boomhit' : 'fx-hit'); if (fx.unit === 'cannon') fxBox('fx-smoke', [fx.from], '', 1100); }
-      ring(fx.to, 300);
+      if (fx.ms) { projectile(fx.unit === 'cannon' ? 'ball' : 'bolt', fx.from, fx.to, '', fx.ms); burst(fx.to, fx.ms, fx.unit === 'cannon' ? 'fx-boomhit' : 'fx-hit'); if (fx.unit === 'cannon') fxBox('fx-smoke', [fx.from], '', 1100); }
+      ring(fx.to, fx.ms || 300);
       return;
     case 'crossbow':
-      if (fx.capture && Math.abs(E.rankOf(fx.to) - E.rankOf(fx.from)) === 2) { projectile('bolt', fx.from, fx.to, '', 300); burst(fx.to, 300); }
-      ring(fx.to, 200);
+      if (fx.ms) { projectile('bolt', fx.from, fx.to, '', fx.ms); burst(fx.to, fx.ms); }
+      ring(fx.to, fx.ms || 200);
       return;
     case 'chariot': case 'strategos':
       line.forEach((s, k) => setTimeout(() => fxBox('fx-dust', [s], '', 900, col), k * 70));

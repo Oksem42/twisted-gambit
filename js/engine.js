@@ -145,7 +145,7 @@ const ARMIES = {
   huns: { name: 'Huns', color: '#8b5e34', era: '5th century', kinds: { N: 'raider', K: 'attila' } },
   pirates: { name: 'Golden Age Pirates', color: '#e64a19', era: 'Caribbean, 1650 – 1730', kinds: { R: 'galleon', K: 'daveyjones' } },
   gladiators: { name: 'Gladiators', color: '#ad1457', era: 'Roman arena, 100 BC – AD 400', kinds: { N: 'retiarius', P: 'murmillo' } },
-  musketeers: { name: "King's Musketeers", color: '#1e88e5', era: 'France, 1622 – 1776', kinds: { P: 'musketeer', B: 'musket' }, offer: false }, // still in development
+  musketeers: { name: "King's Musketeers", color: '#1e88e5', era: 'France, 1622 – 1776', kinds: { P: 'musketeer', B: 'musket' } },
   shaolin: { name: 'Shaolin Monks', color: '#ffa000', era: 'Shaolin Temple, 600s – 1700s', kinds: { N: 'kungfu', P: 'monk' }, offer: false }, // still in development
 };
 /** Pick one of your 3 offered armies: your pieces of those types become its special units. */
@@ -1015,7 +1015,8 @@ function spend(s, c, slot, wait) {
   else s.powers[c][slot].wait = wait;
 }
 /** Typing Test winners choose their extra any time (any power except another Typing Test). */
-function claimExtra(s, c, id) {
+function claimExtra(s, c, id, any = false) { // any: the dev panel hands out any power, with nothing won
+  if (any && s.twists.powers && POWERS[id]) { s.extras[c].push(id); return; }
   if (!(s.extraPicks[c] > 0)) throw new Error('No extra power to choose');
   if (!POWERS[id] || id === 'typing') throw new Error('Not a power you can pick');
   s.extras[c].push(id);

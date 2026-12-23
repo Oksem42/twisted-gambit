@@ -824,6 +824,9 @@ a { color: inherit; }
 /* battle effects */
 .fx-army-ring { border-radius: 50%; border: 4px solid var(--ac); box-shadow: 0 0 16px var(--ac), inset 0 0 12px var(--ac); animation: fx-army-ring .9s ease-out backwards; opacity: 0; }
 @keyframes fx-army-ring { 0% { transform: scale(.3); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+.fx-hold .pc { cursor: default; }
+.pc.land { animation: pc-land .22s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes pc-land { from { transform: scale(.55); opacity: .2; } to { transform: none; opacity: 1; } }
 .fx-proj { z-index: 4; animation: fx-proj var(--ms) cubic-bezier(.4, 0, .9, .6) forwards; }
 .fx-proj i { display: block; }
 @keyframes fx-proj { 0% { transform: translate(0, 0); opacity: 1; } 92% { opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)); opacity: 0; } }

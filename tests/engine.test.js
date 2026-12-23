@@ -795,6 +795,18 @@ if (globalThis.TGFly) {
   F._internal.load();
 }
 
+test('the French musketeers are offered to everyone, and Jules ranks every army on offer', () => {
+  const seen = new Set(); for (let i = 0; i < 200; i++) { const s = E.newGame(HC); [...s.armyOffers.w, ...s.armyOffers.b].forEach((a) => seen.add(a)); }
+  ok(seen.has('musketeers'), 'offered'); ok(!seen.has('shaolin'), 'Shaolin still in development');
+  if (globalThis.TGJules) for (const id of seen) ok(globalThis.TGJules._internal.ARMY_RANK.includes(id), 'ranked: ' + id);
+});
+test('dev panel: any power can be taken at any time, only in the powers mode', () => {
+  const s = E.newGame({ powers: true });
+  for (const id of Object.keys(E.POWERS)) E.claimExtra(s, 'b', id, true);
+  eq(s.extras.b.length, Object.keys(E.POWERS).length); eq(s.extraPicks.b, 0); eq(E.powerAt(s, 'b', 'x2').id, s.extras.b[2]);
+  ok(throws(() => E.claimExtra(s, 'w', 'magnet')), 'not without winning one'); ok(throws(() => E.claimExtra(E.newGame({}), 'w', 'magnet', true)), 'not in other modes');
+});
+
 // ------------------------------------------------ Bot 2 (needs js/jules.js and js/bot2.js)
 if (globalThis.TGBot2) {
   const V2 = globalThis.TGBot2, Jules = globalThis.TGJules;

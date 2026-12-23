@@ -747,7 +747,7 @@ function pickPush(G, tries = 60) {
 // ---------------------------------------------------------------- Historical Chess
 // Special pieces have moves Jules's fast search doesn't model, so every real legal move (shots and charges
 // included) is tried with the real rules and searched further, deeper each round while time allows.
-const ARMY_RANK = ['byzantium', 'ottoman', 'pirates', 'huns', 'gladiators', 'mongol', 'samurai', 'china', 'england', 'rome', 'aztec', 'egypt', 'viking', 'sparta'];
+const ARMY_RANK = ['byzantium', 'ottoman', 'pirates', 'huns', 'gladiators', 'mongol', 'samurai', 'china', 'england', 'rome', 'musketeers', 'aztec', 'egypt', 'viking', 'sparta'];
 function historyChoose(G, ms) {
   const c = G.turn, moves = [];
   G.board.forEach((p, i) => { if (p && p.owner === c) for (const m of E.legalMoves(G, i)) moves.push(m); });
@@ -811,5 +811,5 @@ function reviewMove(G, move, ms = 220, wantSecond = false) {
   return { best: toGameMove(r.move), bestScore: r.score, playedScore: played, same, secondScore };
 }
 
-globalThis.TGJules = { NAME: 'Jules', setup, chooseAction, acceptsDraw, pickPush, reviewMove, _internal: { fromGame, gen, play, unmake, evaluate, legalKeys, rootSearch } };
+globalThis.TGJules = { NAME: 'Jules', setup, chooseAction, acceptsDraw, pickPush, reviewMove, _internal: { fromGame, gen, play, unmake, evaluate, legalKeys, rootSearch, ARMY_RANK } };
 })();
