@@ -442,8 +442,8 @@ function applyRemote(a) {
       case 'setTraitor': E.setTraitor(G, a.color, a.sq); break;
       case 'setMines': E.setMines(G, a.color, a.squares); break;
       case 'setShifter': E.setShifter(G, a.color, a.sq); break;
-      case 'setArmy': // only one of the 3 armies they were offered
-        ui.badArmy = !E.setArmy(G, a.color, a.id);
+      case 'setArmy': // any army: the opponent may have used the dev panel
+        ui.badArmy = !E.setArmy(G, a.color, a.id, true);
         break;
       case 'setHeart': E.setHeart(G, a.color, a.sq); break;
       case 'coachFly': // the other coach's fly
@@ -1079,7 +1079,7 @@ function secretItems(c) {
 function setupCard() {
   const c = ui.viewer, step = currentStep();
   if (ui.badArmy) {
-    return `<div class="card alert"><h3>${I.warn} This game can’t start</h3><p>${nm(other(c))} picked an army they weren’t offered. Ask them to reload the page, then start a new game.</p>
+    return `<div class="card alert"><h3>${I.warn} This game can’t start</h3><p>${nm(other(c))} picked an army your version of the game doesn’t have. Both reload the page, then start a new game.</p>
       <button class="btn" data-act="leave-online">Leave game</button></div>`;
   }
   if (!step) {
@@ -1111,8 +1111,8 @@ function setupCard() {
   if (step === 'army') {
     return `<div class="card alert">${head}<h3 data-act="dev-tap">${I.helmet} Choose your army</h3>
       <p>Your opponent sees which army you pick. The units on each card replace those pieces in your army.</p>
-      ${devArmies() ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
-      <div class="army-list ${devArmies() ? 'dev' : ''}">${(devArmies() ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
+      ${ui.devArmies ? `<div class="dev-panel"><b>DEV PANEL</b><span>Every army, including ones still in development (marked DEV).</span><button class="btn ghost small" data-act="dev-close">Close</button></div>` : ''}
+      <div class="army-list ${ui.devArmies ? 'dev' : ''}">${(ui.devArmies ? Object.keys(E.ARMIES) : G.armyOffers[c]).map((id) => armyCard(id, c, G.armies[c] === id)).join('')}</div>
       <button class="btn primary big" data-act="confirm" ${G.armies[c] ? '' : 'disabled'}>${G.armies[c] ? `Lead the ${esc(E.ARMIES[G.armies[c]].name)}` : 'Pick an army'}</button></div>`;
   }
   if (step === 'plan') {
@@ -2479,7 +2479,7 @@ panel.addEventListener('click', (e) => {
     case 'coach-order': { const id = btn.dataset.order; if (coachReady()) return coachGo(id); ui.coachNext = ui.coachNext === id ? null : id; return render(); }
     case 'coach-go': return coachReady() ? coachGo(null) : undefined;
     case 'heart-random': { if (currentStep() !== 'heart') return; const own = []; G.board.forEach((p, i) => { if (p && p.owner === c && p.type !== 'K') own.push(i); }); E.setHeart(G, c, own[Math.floor(Math.random() * own.length)]); return render(); }
-    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, devArmies()); sound('move'); } return render();
+    case 'pick-army': if (currentStep() === 'army') { E.setArmy(G, c, btn.dataset.army, ui.devArmies); sound('move'); } return render();
     case 'dev-tap': { const now = Date.now(); ui.devTaps = (ui.devTaps || []).filter((x) => now - x < 2500).concat(now); if (ui.devTaps.length >= 7) { ui.devTaps = []; devOn(); } return; }
     case 'dev-close': // back to the 3 normal choices; drop a pick that wasn't one of them
       ui.devArmies = false; FlyUI.setDev(false);
@@ -2608,8 +2608,7 @@ modal.addEventListener('click', (e) => { if (e.target === modal || e.target.clos
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) cancelLobby(); });
 // Dev panel: type the secret code on the army selection screen to choose from every army.
 // Works from any screen (menus, the mode picker, the army screen): once on, every army screen lists all armies.
-// Never in online games: those can be rated, so both players choose from their 3 offers.
-const devArmies = () => !!ui.devArmies && !ui.online;
+// Online too: the opponent's game accepts any army, and they see which one was picked.
 let devTyped = '';
 function devOn() {
   if (ui.devArmies) return;
@@ -2617,7 +2616,7 @@ function devOn() {
   FlyUI.setDev(true, () => { ui.devArmies = false; render(); });
   sound('end');
   const t = $('toast');
-  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army, except in online games, and <b>My Fly</b> lets you train your fly and set its stats.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
+  t.innerHTML = '<div class="toast-text"><span><b>Dev panel on.</b> The army screen in Historical Chess now lists every army, online games included, and <b>My Fly</b> lets you train your fly and set its stats.</span></div><div class="btn-row"><button class="btn" data-t="ok">OK</button></div>';
   t.classList.remove('hidden');
   t.querySelector('[data-t="ok"]').onclick = () => t.classList.add('hidden');
   setTimeout(() => t.classList.add('hidden'), 4000);
@@ -2725,7 +2724,7 @@ function renderLobby() {
       </div>
       <p class="lobby-wait"><span class="spinner"></span>${n.status === 'connecting' ? 'Creating game…' : n.status === 'connected' ? 'Friend connected! Starting…' : 'Waiting for your friend to join…'}</p>
       ${ui.flashLobby ? `<div class="flash">${esc(ui.flashLobby)}</div>` : ''}
-      <p class="lobby-help">Send the invite link to your friend. Clicking it joins your game straight away. (Or they can open Gerasimos Gambit, click <b>Play Online</b> and type the code.) You'll play <b>${mode.icon} ${mode.name}</b>, and colours are picked at random.</p>
+      <p class="lobby-help">Send the invite link to your friend. Clicking it joins your game straight away. (Or they can open Gregorious Gambit, click <b>Play Online</b> and type the code.) You'll play <b>${mode.icon} ${mode.name}</b>, and colours are picked at random.</p>
       <button class="btn" data-lobby="cancel">Cancel</button>`;
   } else if (n && n.role === 'guest' && n.status !== 'error' && n.status !== 'closed') {
     body = `<p class="lobby-wait"><span class="spinner"></span>Connecting to game <b>${esc(n.code)}</b>…</p>
@@ -2776,7 +2775,7 @@ function renderLobby() {
         .catch(() => { document.execCommand('copy'); b.textContent = 'Copied!'; });
     }
     if (a === 'share') {
-      navigator.share({ title: 'Gerasimos Gambit', text: 'Play chess with secrets against me!', url: inviteLink(ui.net.code) }).catch(() => {});
+      navigator.share({ title: 'Gregorious Gambit', text: 'Play chess with secrets against me!', url: inviteLink(ui.net.code) }).catch(() => {});
     }
   }));
   const jc = $('join-code');
@@ -2858,7 +2857,7 @@ function renderHome() {
     <div class="home-hero">
       <div class="demo-board" id="demo-board" aria-hidden="true"></div>
       <div class="hero-text">
-        <div class="eyebrow">Gerasimos Gambit</div>
+        <div class="eyebrow">Gregorious Gambit</div>
         <h1>Chess, with secrets</h1>
         <p class="hero-sub">Real chess rules, plus one twist per game: hidden queens, landmines, traitors, prophecies, a capture roulette wheel and more. Play a friend, a stranger online, or the bots.</p>
         <div class="demo-cap" id="demo-cap"></div>

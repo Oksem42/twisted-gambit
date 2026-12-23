@@ -1,5 +1,5 @@
 (function () {
-// Accounts for Gerasimos Gambit, on the same Supabase project as online play (see supabase-accounts.sql).
+// Accounts for Gregorious Gambit, on the same Supabase project as online play (see supabase-accounts.sql).
 // Players sign in with a username and password. Supabase needs an email address, so each username gets a
 // made-up one (name@players.gerasimos-gambit.com) that is never sent mail ("Confirm email" is turned off).
 const Relay = globalThis.TGRelay;
@@ -82,7 +82,7 @@ async function signIn(name, password) {
   const { error } = await c.auth.signInWithPassword({ email: emailFor(name), password });
   if (error) throw new Error(/invalid login/i.test(error.message) ? 'Wrong username or password.' : friendly(error));
   await loadMe();
-  if (!profile) { await c.auth.signOut(); throw new Error(problem || 'That account has no Gerasimos Gambit profile.'); }
+  if (!profile) { await c.auth.signOut(); throw new Error(problem || 'That account has no Gregorious Gambit profile.'); }
   emit();
   return profile;
 }

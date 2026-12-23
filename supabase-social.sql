@@ -1,4 +1,4 @@
--- Gerasimos Gambit friends (and achievements, added below). Run AFTER supabase-accounts.sql.
+-- Gregorious Gambit friends (and achievements, added below). Run AFTER supabase-accounts.sql.
 -- Paste this whole file into Supabase: SQL Editor > New query > Run. Safe to run again.
 
 -- ---------------------------------------------------------------- friends

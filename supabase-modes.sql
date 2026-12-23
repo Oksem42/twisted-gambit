@@ -1,4 +1,4 @@
--- Gerasimos Gambit: makes Historical Chess (and any future mode) count towards ratings, and lets you invite friends to it.
+-- Gregorious Gambit: makes Historical Chess (and any future mode) count towards ratings, and lets you invite friends to it.
 -- At the end it shows one row: historical_chess_is_rated should say true.
 -- Paste into Supabase: SQL Editor > New query > Run. Safe to run again.
 

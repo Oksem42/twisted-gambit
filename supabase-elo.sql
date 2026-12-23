@@ -1,4 +1,4 @@
--- Gerasimos Gambit rating rules, version 2: every rated game is worth a flat 50 points
+-- Gregorious Gambit rating rules, version 2: every rated game is worth a flat 50 points
 -- (win +50, loss -50, draw 0), and your overall rating is the average of your ratings in the
 -- modes you've played. Paste into Supabase: SQL Editor > New query > Run. Safe to run again.
 

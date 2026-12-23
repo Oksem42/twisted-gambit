@@ -1,5 +1,5 @@
 (function () {
-// Achievements for Gerasimos Gambit. Each one is checked from the game state in the player's own browser,
+// Achievements for Gregorious Gambit. Each one is checked from the game state in the player's own browser,
 // only in games against a bot or online (never pass & play). Signed-in players' unlocks are saved to their
 // account (see supabase-social.sql). Signed out, they're kept in this browser, and move to the first account that signs in.
 const I = globalThis.TGIcons;

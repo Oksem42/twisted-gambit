@@ -1,5 +1,5 @@
 (function () {
-// Jules: a searching chess engine for Gerasimos Gambit.
+// Jules: a searching chess engine for Gregorious Gambit.
 // Alpha-beta negamax with iterative deepening, quiescence search, a transposition table, killer and
 // history move ordering, null-move pruning and late-move reductions, plus knowledge of every game mode.
 // Jules plays fair: it only uses what its own side can see (its own secrets, the opponent's visible pieces).

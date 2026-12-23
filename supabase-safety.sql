@@ -1,4 +1,4 @@
--- Gerasimos Gambit: rating floor, blocking and reporting. Run after supabase-elo.sql.
+-- Gregorious Gambit: rating floor, blocking and reporting. Run after supabase-elo.sql.
 -- Paste into Supabase: SQL Editor > New query > Run. Safe to run again.
 
 -- ---------------------------------------------------------------- rating floor: nobody drops below 100

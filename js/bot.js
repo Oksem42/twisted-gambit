@@ -1,5 +1,5 @@
 (function () {
-// Bot v1: a computer opponent for Gerasimos Gambit.
+// Bot v1: a computer opponent for Gregorious Gambit.
 const E = globalThis.TGEngine;
 
 const pick = (arr, rng) => arr[Math.floor(rng() * arr.length)];

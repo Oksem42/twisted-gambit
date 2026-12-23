@@ -1,4 +1,4 @@
--- Gerasimos Gambit: the fly leaderboard (Fly Coach mode).
+-- Gregorious Gambit: the fly leaderboard (Fly Coach mode).
 -- Each signed-in player has one fly on the server: its name, outfit, lesson count and rating. The brain itself stays
 -- on the player's device. Online Fly Coach games change the two flies' ratings (+50 / -50, nothing for a draw) once
 -- both coaches report the same result, like rated games between players.

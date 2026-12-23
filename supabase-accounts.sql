@@ -1,4 +1,4 @@
--- Gerasimos Gambit accounts, ratings and game history.
+-- Gregorious Gambit accounts, ratings and game history.
 -- Paste this whole file into Supabase: SQL Editor > New query > Run. Safe to run again.
 -- Then: Authentication > Sign In / Providers > Email: turn OFF "Confirm email" (players sign up with a username, not a real email).
 --

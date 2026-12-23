@@ -1,5 +1,5 @@
 (function () {
-// Gerasimos Gambit's line icons (24x24, drawn with the current text color).
+// Gregorious Gambit's line icons (24x24, drawn with the current text color).
 const PATHS = {
   queen: '<path d="M4 19h16"/><path d="M5 19 4 8l5 4 3-6 3 6 5-4-1 11"/>',
   traitor: '<path d="M19 3l2 2-10 10-3 1 1-3z"/><path d="M6 13l5 5"/><path d="M4 20l3.5-3.5"/>',
